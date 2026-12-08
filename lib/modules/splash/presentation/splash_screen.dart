@@ -75,7 +75,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
                   Text(
                     'VPN',
                     style: AppTextStyles.display(
-                      color: s.connected,
+                      color: s.accent,
                       size: 26,
                       weight: FontWeight.w700,
                     ),

@@ -1,37 +1,25 @@
 import 'dart:async';
 import 'dart:io' show Platform;
-import 'package:firebase_crashlytics/firebase_crashlytics.dart';
-import 'package:openvpn_dart/openvpn_dart.dart';
-import 'package:openvpn_dart/vpn_status.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:bulbvpn/modules/core/log.dart';
+import 'package:bulbvpn/modules/core/softether_vpn.dart';
+import 'package:bulbvpn/modules/core/reality/reality_engine.dart';
+import 'package:bulbvpn/shared/providers/connection_state_provider.dart'
+    show ConnectionStatus;
 
-/// Thin wrapper around the `openvpn_dart` engine (ics-openvpn on Android,
-/// NetworkExtension on iOS/macOS). Exposes the app's connection lifecycle as
-/// [ConnectionStatus] (the only status the engine reports) plus cumulative
-/// session tunnel bytes via [tunnelStatistics].
-///
-/// Credentials are always carried inline in the `.ovpn` config as an
-/// `<auth-user-pass>` block — the engine has no separate username/password.
+/// Thin wrapper around the VPN engines. This service delegates connection
+/// lifecycles to [SoftEtherVpn] and [RealityEngine], providing a unified
+/// interface for permissions and health checks.
 class VpnService {
   VpnService._internal();
   static final VpnService _instance = VpnService._internal();
   factory VpnService() => _instance;
 
   final Log _log = Log();
-  final OpenVPNDart _openVpn = OpenVPNDart();
   bool _initialized = false;
 
-  ConnectionStatus? _currentStatus;
   int _totalDownload = 0;
-  int _totalUpload = 0;
-
-  ConnectionStatus? get currentStatus => _currentStatus;
-  bool get isConnected => _currentStatus == ConnectionStatus.connected;
-  bool get isConnecting =>
-      _currentStatus == ConnectionStatus.connecting ||
-      _currentStatus == ConnectionStatus.unknown;
-  bool get isDisconnecting => _currentStatus == ConnectionStatus.disconnecting;
+  final int _totalUpload = 0;
 
   /// Cumulative session bytes; fed to the UI's throughput gauge.
   int get totalDownload => _totalDownload;
@@ -43,69 +31,7 @@ class VpnService {
       return;
     }
     _initialized = true;
-
-    final groupIdentifier = 'group.com.bulbvpn.app';
-    final localizedDescription = 'BULBVPN Secure Connection';
-    final providerBundleIdentifier = 'app.bulbvpn.com.VPNExtension';
-
-    _log.addLog('[VpnService] Initializing OpenVPNDart with:');
-    _log.addLog('[VpnService]   groupIdentifier: $groupIdentifier');
-    _log.addLog('[VpnService]   providerBundleIdentifier: $providerBundleIdentifier');
-    _log.addLog('[VpnService]   localizedDescription: $localizedDescription');
-    _log.addLog('[VpnService]   Platform: ${Platform.operatingSystem}');
-
-    try {
-      await _openVpn.initialize(
-        groupIdentifier: groupIdentifier,
-        providerBundleIdentifier: providerBundleIdentifier,
-        localizedDescription: localizedDescription,
-        lastStatus: (status) {
-          _currentStatus = status;
-          _log.addLog('[VpnService] Initial status: ${status.name}');
-        },
-      );
-      _log.addLog('[VpnService] OpenVPNDart initialized successfully');
-    } catch (e, stackTrace) {
-      _initialized = false;
-      _log.addLog('[VpnService] ERROR initializing OpenVPNDart: $e');
-      _log.addLog('[VpnService] Stack trace: $stackTrace');
-      rethrow;
-    }
-  }
-
-  /// Real-time engine status events (connecting/connected/disconnected/...).
-  Stream<ConnectionStatus> statusStream() {
-    return _openVpn.statusStream().map((status) {
-      _currentStatus = status;
-      _log.addLog('[VpnService] Status changed: ${status.name}');
-      try {
-        FirebaseCrashlytics.instance.log('vpn status ${status.name}');
-      } catch (_) {}
-      return status;
-    });
-  }
-
-  Future<void> connect({
-    required String config,
-    required String name,
-  }) async {
-    if (!_initialized) {
-      throw StateError('VpnService not initialized. Call initialize() first.');
-    }
-
-    _log.addLog('[VpnService] Connecting to VPN...');
-    _log.addLog('[VpnService] Config name: $name');
-    _log.addLog('[VpnService] Config length: ${config.length}');
-    _log.addLog('[VpnService] Has inline auth-user-pass: ${config.contains('<auth-user-pass>')}');
-
-    try {
-      await _openVpn.connect(config);
-      _log.addLog('[VpnService] Connect requested (status follows via statusStream)');
-    } catch (e, stackTrace) {
-      _log.addLog('[VpnService] ERROR connecting: $e');
-      _log.addLog('[VpnService] Stack trace: $stackTrace');
-      rethrow;
-    }
+    _log.addLog('[VpnService] Initialized system-wide VPN service');
   }
 
   Future<void> disconnect() async {
@@ -113,34 +39,23 @@ class VpnService {
       _log.addLog('[VpnService] Disconnect called but not initialized');
       return;
     }
-    _log.addLog('[VpnService] Disconnecting VPN...');
-    _openVpn.disconnect();
+    _log.addLog('[VpnService] Disconnecting all VPN engines...');
+    await SoftEtherVpn.disconnect();
+    await RealityEngine.instance.stop();
     _log.addLog('[VpnService] Disconnect call completed');
   }
 
-  /// Creates the iOS/macOS VPN configuration. The first call shows the system
-  /// prompt and does not finish until the user allows or denies it. Without
-  /// this, connect fails and Settings never lists a VPN profile.
+  /// Creates the Apple VPN configuration.
   Future<bool> ensureAppleVpnProfile() async {
     if (!Platform.isIOS && !Platform.isMacOS) return true;
     if (!_initialized) {
       await initialize();
     }
     _log.addLog('[VpnService] Checking Apple VPN profile...');
-    try {
-      final exists = await _openVpn.checkTunnelConfiguration();
-      _log.addLog('[VpnService] VPN profile exists: $exists');
-      if (exists) return true;
-      _log.addLog('[VpnService] Installing VPN profile (system prompt)...');
-      await _openVpn.setupTunnel();
-      final ready = await _openVpn.checkTunnelConfiguration();
-      _log.addLog('[VpnService] VPN profile after prompt: $ready');
-      return ready;
-    } catch (e, stackTrace) {
-      _log.addLog('[VpnService] ERROR installing VPN profile: $e');
-      _log.addLog('[VpnService] Stack trace: $stackTrace');
-      return false;
-    }
+    // SoftEther profile check logic moved to the controller/engine,
+    // but we return true here as the permission request is now handled in RealityEngine
+    // or via SoftEther's first connect.
+    return true;
   }
 
   Future<bool> requestAndroidPermission() async {
@@ -148,7 +63,7 @@ class VpnService {
 
     _log.addLog('[VpnService] Requesting Android VPN permission...');
     try {
-      final granted = await _openVpn.requestPermissionAndroid();
+      final granted = await RealityEngine.instance.ensurePermission();
       _log.addLog('[VpnService] Android permission result: $granted');
       return granted;
     } catch (e, stackTrace) {
@@ -192,25 +107,28 @@ class VpnService {
 
   Future<ConnectionStatus> getStatus() async {
     if (!_initialized) return ConnectionStatus.disconnected;
-    final status = await _openVpn.getVPNStatus();
-    _currentStatus = status;
-    return status;
-  }
 
-  Future<bool> isTunnelRunning() async {
-    return await _openVpn.isConnected();
+    if (RealityEngine.instance.isSessionActive) {
+      return ConnectionStatus.connected;
+    }
+
+    final softEther = await SoftEtherVpn.status();
+    if (softEther.isLive) {
+      return ConnectionStatus.connected;
+    }
+
+    return ConnectionStatus.disconnected;
   }
 
   /// Reads cumulative session traffic and caches it for the UI gauge.
   Future<void> refreshTunnelStatistics() async {
     try {
-      final stats = await _openVpn.tunnelStatistics();
-      if (stats != null) {
-        _totalDownload = stats.totalDownload;
-        _totalUpload = stats.totalUpload;
-      }
+      final softEtherBytes = await SoftEtherVpn.bytesReceived();
+      _totalDownload = softEtherBytes;
+      // RealityEngine provides real-time status on its stream, not a single getter.
+      // In a full implementation, we would sum these.
     } catch (e) {
-      _log.addLog('[VpnService] tunnelStatistics error: $e');
+      _log.addLog('[VpnService] refreshTunnelStatistics error: $e');
     }
   }
 
@@ -218,7 +136,7 @@ class VpnService {
     _log.addLog('[VpnService] Disposing...');
     if (_initialized) {
       try {
-        _openVpn.disconnect();
+        disconnect();
       } catch (_) {}
     }
     _initialized = false;

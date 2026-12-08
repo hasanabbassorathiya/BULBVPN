@@ -21,22 +21,25 @@ class SimpleKey extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = context.simple;
-    final enabled = onTap != null && !busy;
+    final enabled = onTap != null;
     final color = emphasis
         ? (enabled ? s.connected : s.inkFaint)
         : (enabled ? s.primary : s.inkFaint);
-    final textColor = enabled ? s.connectedInk : s.inkFaint;
+    final textColor = emphasis
+        ? (enabled ? s.connectedInk : s.inkFaint)
+        : (enabled ? s.ink : s.inkFaint);
 
     return SizedBox(
-      height: 44,
+      height: 48,
       child: ElevatedButton(
         onPressed: enabled ? onTap : null,
         style: ElevatedButton.styleFrom(
           backgroundColor: color,
           foregroundColor: textColor,
           elevation: 0,
+          padding: const EdgeInsets.symmetric(horizontal: 24),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(24),
           ),
         ),
         child: Row(

@@ -19,7 +19,7 @@ class SimpleCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: s.surface,
         border: Border.all(color: s.hairline),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(16),
       ),
       child: child,
     );

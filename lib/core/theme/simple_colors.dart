@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 
-/// Simple VPN theme: dark mode only, OLED-safe.
+/// Surfshark-style theme: dark mode only, OLED-safe.
 ///
-/// Navy primary (#1E3A5F), connected green accent (#22C55E),
-/// near-black background (#0F172A), white foreground. No day/night split —
+/// Deep-navy ground (#021528), brand blue-green accent (#1EBFBF),
+/// connected green (#22C55E), white foreground. No day/night split —
 /// the app is dark everywhere, which matches a VPN that runs in the background
 /// and only surfaces when it has something to say.
 @immutable
@@ -11,6 +11,8 @@ class SimpleColors extends ThemeExtension<SimpleColors> {
   const SimpleColors({
     required this.brightness,
     required this.primary,
+    required this.accent,
+    required this.accentInk,
     required this.background,
     required this.surface,
     required this.surfaceVariant,
@@ -62,18 +64,27 @@ class SimpleColors extends ThemeExtension<SimpleColors> {
   /// Text printed on the error red.
   final Color errorInk;
 
+  /// Brand blue-green (#1EBFBF) — Surfshark's signature accent, used for
+  /// focus, selection and secondary actions.
+  final Color accent;
+
+  /// Ink printed on the accent (dark teal-black for contrast on #1EBFBF).
+  final Color accentInk;
+
   static const dark = SimpleColors(
     brightness: Brightness.dark,
-    primary: Color(0xFF1E3A5F),
-    background: Color(0xFF0F172A),
-    surface: Color(0xFF1E293B),
-    surfaceVariant: Color(0xFF334155),
+    primary: Color(0xFF1EBFBF),
+    accent: Color(0xFF1EBFBF),
+    accentInk: Color(0xFF032B2B),
+    background: Color(0xFF021528),
+    surface: Color(0xFF0A2A43),
+    surfaceVariant: Color(0xFF103153),
     ink: Color(0xFFFFFFFF),
-    inkSoft: Color(0xFFCBD5E1),
-    inkFaint: Color(0xFF64748B),
-    hairline: Color(0x33FFFFFF),
+    inkSoft: Color(0xFFB8C9D9),
+    inkFaint: Color(0xFF5E7A94),
+    hairline: Color(0x1FFFFFFF),
     connected: Color(0xFF22C55E),
-    connectedInk: Color(0xFF065F46),
+    connectedInk: Color(0xFF052E16),
     error: Color(0xFFEF4444),
     errorInk: Color(0xFFFEE2E2),
   );
@@ -84,6 +95,8 @@ class SimpleColors extends ThemeExtension<SimpleColors> {
   SimpleColors copyWith({
     Brightness? brightness,
     Color? primary,
+    Color? accent,
+    Color? accentInk,
     Color? background,
     Color? surface,
     Color? surfaceVariant,
@@ -99,6 +112,8 @@ class SimpleColors extends ThemeExtension<SimpleColors> {
     return SimpleColors(
       brightness: brightness ?? this.brightness,
       primary: primary ?? this.primary,
+      accent: accent ?? this.accent,
+      accentInk: accentInk ?? this.accentInk,
       background: background ?? this.background,
       surface: surface ?? this.surface,
       surfaceVariant: surfaceVariant ?? this.surfaceVariant,
@@ -120,6 +135,8 @@ class SimpleColors extends ThemeExtension<SimpleColors> {
     return SimpleColors(
       brightness: t < 0.5 ? brightness : other.brightness,
       primary: c(primary, other.primary),
+      accent: c(accent, other.accent),
+      accentInk: c(accentInk, other.accentInk),
       background: c(background, other.background),
       surface: c(surface, other.surface),
       surfaceVariant: c(surfaceVariant, other.surfaceVariant),

@@ -36,11 +36,7 @@ dependencies:
   flutter_timezone: ^4.1.1
   # connectivity_plus removed: native register SIGSEGVs on iOS 27 beta
 
-  # VPN
-  openvpn_dart:
-    git:
-      url: https://github.com/mysteriumnetwork/openvpn_dart.git
-      ref: 0.1.3
+  # VPN (OpenVPN removed — AGPL-3.0 conflicts with closed-source App Store distribution)
   permission_handler: ^11.3.1
   http: ^1.2.0
   flutter_vless: ^1.1.6
@@ -51,7 +47,7 @@ dependencies:
   lottie: ^3.3.1
   fluttertoast: ^8.2.12
   path_drawing: ^1.0.1
-  intl: ^0.20.3
+  intl: ^0.20.2
   cupertino_icons: ^1.0.8
   flutter_dotenv: ^6.0.0
   firebase_core: ^4.2.0
