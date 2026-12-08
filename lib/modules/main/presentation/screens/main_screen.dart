@@ -4,9 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:openvpn_dart/vpn_status.dart' as vpn_status;
-import 'package:bulbvpn/core/theme/app_text_styles.dart';
-import 'package:bulbvpn/core/theme/simple_colors.dart';
 import 'package:bulbvpn/modules/core/log.dart';
 import 'package:bulbvpn/modules/core/network_watch.dart';
 import 'package:bulbvpn/modules/core/reality/reality_engine.dart';
@@ -22,7 +19,6 @@ import 'package:bulbvpn/modules/core/vpn_controller.dart';
 import 'package:bulbvpn/modules/core/vpn_server.dart';
 import 'package:bulbvpn/modules/core/vpn_service.dart';
 import 'package:bulbvpn/modules/core/vpn_session_store.dart';
-import 'package:bulbvpn/modules/main/application/relay_evidence_provider.dart';
 import 'package:bulbvpn/modules/main/application/server_ping_provider.dart';
 import 'package:bulbvpn/modules/main/presentation/widgets/home_composition.dart';
 import 'package:bulbvpn/modules/main/presentation/widgets/simple_connect_screen.dart';
@@ -65,7 +61,6 @@ class _MainScreenState extends ConsumerState<MainScreen>
   String _downRateLabel = '—';
   String _upRateLabel = '—';
   String _clockLabel = _localClock();
-  bool _refreshingIps = false;
   String _preparedLabel = '';
 
   static String _localClock() {
@@ -191,14 +186,14 @@ class _MainScreenState extends ConsumerState<MainScreen>
     } catch (e) {
       log.addLog('[MainScreen] SoftEther status failed on resume: $e');
     }
-    var engine = vpn_status.ConnectionStatus.disconnected;
+    var engine = ConnectionStatus.disconnected;
     try {
       engine = await VpnService().getStatus();
     } catch (e) {
       log.addLog('[MainScreen] Engine status failed on resume: $e');
     }
     final live =
-        tunnel.isLive || engine == vpn_status.ConnectionStatus.connected;
+        tunnel.isLive || engine == ConnectionStatus.connected;
     if (!mounted) return;
     if (!live) {
       // The UI process and the tunnel do not share a lifetime: XrayVPNService
@@ -469,13 +464,6 @@ class _MainScreenState extends ConsumerState<MainScreen>
     }
   }
 
-  String _proofAge(Duration age) {
-    if (age.inSeconds < 5) return 'just now';
-    if (age.inSeconds < 60) return '${age.inSeconds}s ago';
-    if (age.inMinutes < 60) return '${age.inMinutes}m ago';
-    return '${age.inHours}h ago';
-  }
-
   String _ipLocationLabel(PublicIpInfo info) {
     final parts = [
       info.city,
@@ -486,55 +474,6 @@ class _MainScreenState extends ConsumerState<MainScreen>
     return info.isp.trim().isEmpty
         ? parts.join(', ')
         : '${parts.join(', ')} · ${info.isp}';
-  }
-
-  Future<void> _refreshIps({required bool live}) async {
-    if (_refreshingIps) return;
-    setState(() => _refreshingIps = true);
-    try {
-      if (live) {
-        // Re-resolve the exit through the tunnel first, then enrich it. The
-        // user asked for this lookup, so skip ipwho.is' one-per-minute window.
-        await ref.read(exitIpProvider.notifier).refresh();
-        await ref
-            .read(ipWhoProvider.notifier)
-            .refresh(after: true, force: true);
-      } else {
-        await ref
-            .read(ipWhoProvider.notifier)
-            .refresh(before: true, force: true);
-      }
-    } finally {
-      if (mounted) setState(() => _refreshingIps = false);
-    }
-  }
-
-  VoidCallback? _copyIp(String ip) {
-    if (ip.isEmpty) return null;
-    return () async {
-      await Clipboard.setData(ClipboardData(text: ip));
-      if (!mounted) return;
-      // Both can yield the same ip (before == after when idle); show one toast.
-      ScaffoldMessenger.maybeOf(context)
-        ?..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text(
-              'IP $ip copied',
-              style: AppTextStyles.monoValue(
-                color: context.simple.ink,
-                size: 13,
-              ),
-            ),
-            backgroundColor: context.simple.surface,
-            behavior: SnackBarBehavior.floating,
-            duration: const Duration(seconds: 2),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-            ),
-          ),
-        );
-    };
   }
 
   @override
@@ -665,22 +604,21 @@ class _MainScreenState extends ConsumerState<MainScreen>
         _countryCode(selected ?? fastest) ??
         '';
     final detail = switch (status) {
-      ConnectionStatus.disconnected =>
-        _preparedLabel.isEmpty
-            ? 'path closed · $relayLabel'
-            : 'prepared · $_preparedLabel',
-      ConnectionStatus.loading => 'waking the engine',
-      ConnectionStatus.connecting => 'opening tunnel · $relayLabel',
-      ConnectionStatus.analyzing => 'checking the first byte',
+      ConnectionStatus.disconnected => 'Ready when you are.',
+      ConnectionStatus.loading => 'Getting ready…',
+      ConnectionStatus.connecting =>
+        'Connecting — this can take up to a minute.',
+      ConnectionStatus.analyzing => 'Almost there…',
       ConnectionStatus.connected =>
         proofFresh
-            ? 'traffic confirmed ${_proofAge(proofAge)} · $relayLabel'
+            ? "You're protected"
             : allowOnly
-            ? 'selected apps only · tunnel up'
-            : 'checking traffic · $relayLabel',
-      ConnectionStatus.disconnecting => 'closing the tunnel',
-      ConnectionStatus.error => cs.errorDetail ?? 'no working path on this network',
-      ConnectionStatus.noInternet => 'this network is offline',
+            ? 'Protected · selected apps only'
+            : 'Almost there…',
+      ConnectionStatus.disconnecting => 'Disconnecting…',
+      ConnectionStatus.error =>
+        cs.errorDetail ?? "Couldn't connect on this network. Try again.",
+      ConnectionStatus.noInternet => "You're offline",
     };
 
     final state = HomeViewState(
@@ -699,14 +637,14 @@ class _MainScreenState extends ConsumerState<MainScreen>
       relayLabel: relayLabel,
       exitIp: visibleExit?.ip ?? '',
       exitLocation: visibleExit == null
-          ? (live ? 'measuring through tunnel' : '')
+          ? (live ? 'checking exit…' : '')
           : (afterMatches ? _ipLocationLabel(afterInfo) : visibleExit.loc),
       flagCode: flagCode,
       trustTier: live ? liveTier : tierServer?.trustTier,
       live: live,
       proven: proofFresh,
       proofAge: proofAge,
-      measuring: _refreshingIps,
+      measuring: false,
       tight: MediaQuery.sizeOf(context).height < 740,
       connectStage: stage,
       busyWitness: witness,
@@ -722,47 +660,10 @@ class _MainScreenState extends ConsumerState<MainScreen>
 
     return SimpleConnectScreen(
       state: state,
-      rows: _relayRows(
-        catalog: catalog,
-        byIp: pingState.byIp,
-        evidence:
-            ref.watch(relayEvidenceProvider).valueOrNull ?? RelayEvidence.empty,
-        limit: sponsored == null ? 3 : 2,
-      ),
       onConnect: _onConnectPressed,
       onOpenRelays: () => showServerSheet(context),
-      onScratch: () => state.exitIp.isEmpty
-          ? _refreshIps(live: live)
-          : _copyIp(state.exitIp)?.call(),
       banner: sponsored,
     );
-  }
-
-  List<RelayRow> _relayRows({
-    required List<VpnServer> catalog,
-    required Map<String, ServerPing> byIp,
-    required RelayEvidence evidence,
-    required int limit,
-  }) {
-    final now = DateTime.now();
-    final ranked = sortByMeasuredPing(catalog, byIp).take(limit).toList();
-    return [
-      for (var i = 0; i < ranked.length; i++)
-        () {
-          final server = ranked[i];
-          final reading = evidence.reading(
-            dial: server.ip,
-            ping: byIp[server.ip],
-            now: now,
-          );
-          return RelayRow(
-            rank: '${i + 1}',
-            destination: server.publicLabel,
-            measured: reading.value,
-            verdict: reading.verdict,
-          );
-        }(),
-    ];
   }
 
   VpnServer? _serverForDial(String? dial, List<VpnServer> catalog) {

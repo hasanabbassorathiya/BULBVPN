@@ -6,8 +6,11 @@ import 'package:flutter_test/flutter_test.dart';
 /// and `docs/connection-solutions.md`.
 ///
 /// Those catalogs close with a list of things that must never come back: an
-/// 8s SoftEther cancel, a `sslDebug=3` shipping build, an OpenVPN dial on a
-/// random high port, a second engine dialled before SoftEther. None of them
+/// 8s SoftEther cancel, a `sslDebug=3` shipping build, a SoftEther dial
+/// outside the published 443 contract, a second engine racing the first.
+/// The OpenVPN engine itself was removed (AGPL-3.0 vs closed-source
+/// distribution); the dial-order tests now pin REALITY first with the
+/// native SoftEther tunnel as the only fallback. None of them
 /// are visible to a Dart unit test — they live in Kotlin, Swift, an Xcode
 /// project and an Android manifest — so nothing was actually enforcing them
 /// except the prose. Each rule below is one assertion against the shipped
@@ -33,6 +36,8 @@ void main() {
   late final String iosProvider;
   late final String macosProvider;
   late final String iosSession;
+  late final String macosSession;
+  late final String softetherDart;
 
   setUpAll(() {
     softEtherKt = read(
@@ -47,6 +52,8 @@ void main() {
     iosProvider = read('ios/PacketTunnel/PacketTunnelProvider.swift');
     macosProvider = read('macos/PacketTunnel/PacketTunnelProvider.swift');
     iosSession = read('ios/PacketTunnel/SoftEtherSession.swift');
+    macosSession = read('macos/PacketTunnel/SoftEtherSession.swift');
+    softetherDart = read('lib/modules/core/softether_vpn.dart');
   });
 
   group('budgets that were shortened into a bug', () {
@@ -78,39 +85,61 @@ void main() {
       );
     });
 
-    // An OpenVPN watchdog under the real AUTH time cut live handshakes at 10s.
-    test('the Android per-attempt watchdog is at least 18s', () {
+    // The 8s cut killed live REALITY handshakes on Android. Android dials
+    // REALITY only now; the per-dial watchdog lives in the engine.
+    test('the REALITY dial watchdog is at least 10s', () {
+      final engine = read('lib/modules/core/reality/reality_engine.dart');
       final match = RegExp(
-        r'_androidAttemptWatchdog\s*=\s*Duration\(seconds:\s*(\d+)\)',
-      ).firstMatch(controller);
+        r'connectTimeout\s*=\s*Duration\(seconds:\s*(\d+)\)',
+      ).firstMatch(engine);
       expect(match, isNotNull);
-      expect(int.parse(match!.group(1)!), greaterThanOrEqualTo(18));
+      expect(int.parse(match!.group(1)!), greaterThanOrEqualTo(10));
     });
 
-    // Docs: "Tuned; do not reintroduce 8s SoftEther cancel."
-    test('the Apple SoftEther watchdog still outlives DHCP', () {
+    // The press-level ceiling must outlive a full dial loop, not one dial.
+    test('the Android connect budget is at least 60s', () {
       final match = RegExp(
-        r'_appleSoftEtherWatchdog\s*=\s*Duration\(seconds:\s*(\d+)\)',
+        r'_androidConnectBudget\s*=\s*Duration\(seconds:\s*(\d+)\)',
       ).firstMatch(controller);
       expect(match, isNotNull);
-      expect(int.parse(match!.group(1)!), greaterThanOrEqualTo(30));
+      expect(int.parse(match!.group(1)!), greaterThanOrEqualTo(60));
+    });
+
+    // Docs: "Tuned; do not reintroduce 8s SoftEther cancel." The Apple dial
+    // is bounded by the native stack now, not a Dart watchdog: the se library
+    // gets a 20s connect budget and the DHCP wait ends at 12s.
+    test('the Apple SoftEther dial is bounded natively, above the DHCP wait', () {
+      final match = RegExp(
+        r'softether_set_connect_timeout\(created,\s*(\d+)\)',
+      ).firstMatch(iosSession);
+      expect(match, isNotNull);
+      expect(int.parse(match!.group(1)!), greaterThanOrEqualTo(12000));
+      // The Dart side of the connect call must not undercut the native
+      // budget either (the file has other, shorter timeouts for probes).
+      final at = softetherDart.indexOf("invokeMethod<dynamic>('connect'");
+      expect(at, greaterThan(-1));
+      final window = softetherDart.substring(at, at + 600);
+      final dart = RegExp(
+        r'\.timeout\(const Duration\(seconds:\s*(\d+)\)\)',
+      ).firstMatch(window);
+      expect(dart, isNotNull);
+      expect(int.parse(dart!.group(1)!), greaterThanOrEqualTo(20));
     });
   });
 
   group('dial order', () {
     // Fresh installs on 19 Oct: only the Mac reached the SoftEther session,
     // because everything else spent the whole budget on OpenVPN timeouts.
-    test('Apple dials SoftEther before the OpenVPN stage', () {
-      final apple = controller.indexOf('_tryAppleSoftEther(container');
-      final openVpn = controller.indexOf(
-        '// UDP rarely dials on filtered paths',
-      );
-      expect(apple, greaterThan(-1));
-      expect(
-        apple,
-        lessThan(openVpn),
-        reason: 'OpenVPN is back in front of Apple SoftEther',
-      );
+    // OpenVPN is gone entirely (AGPL-3.0 vs closed-source distribution).
+    // Apple dials REALITY first, with the native SoftEther tunnel as the
+    // single fallback before the press fails.
+    test('Apple dials REALITY first, then SoftEther, with no third engine', () {
+      final reality = controller.indexOf('_tryReality(container');
+      final softEther = controller.indexOf('_tryAppleSoftEther(container');
+      expect(reality, greaterThan(-1));
+      expect(softEther, greaterThan(reality));
+      expect(controller.contains('openvpn_dart'), isFalse);
+      expect(controller.contains('_attemptCandidate'), isFalse);
     });
 
     /// Android's failure mode on Iranian LTE was spending the whole 100s budget
@@ -118,37 +147,25 @@ void main() {
     /// REALITY loop had already established. The contract is now that no
     /// SoftEther or OpenVPN dial exists on that branch at all.
     test('Android dials neither SoftEther nor OpenVPN', () {
-      expect(
-        controller.contains('_tryOneSoftEther(container'),
-        isFalse,
-        reason: 'a SoftEther dial is back on Android',
-      );
       final android = controller.indexOf(
         "if (Platform.isAndroid) {\n      // Tear down any legacy SoftEther tunnel",
       );
-      final reality = controller.indexOf('_tryReality(container', android);
-      final verdict = controller.indexOf(
-        "'[VpnController] No tunnel on Android:",
-        android,
-      );
-      final openVpn = controller.indexOf(
-        '// UDP rarely dials on filtered paths',
-      );
+      final windows = controller.indexOf('if (Platform.isWindows)', android);
       expect(android, greaterThan(-1));
-      expect(reality, greaterThan(android));
+      expect(windows, greaterThan(android));
+      final branch = controller.substring(android, windows);
+      expect(branch.indexOf('_tryReality(container'), greaterThan(-1));
+      expect(branch.contains('_tryAppleSoftEther'), isFalse);
+      expect(branch.contains('SoftEtherVpn.connect'), isFalse);
+      expect(branch.contains('openvpn'), isFalse);
       expect(
-        verdict,
-        greaterThan(reality),
+        branch.contains("'[VpnController] No tunnel on Android:"),
+        isTrue,
         reason: 'Android can still fall out of the REALITY loop unreported',
-      );
-      expect(
-        verdict,
-        lessThan(openVpn),
-        reason: 'the Android branch reaches the OpenVPN stage',
       );
     });
 
-    test('a user stop during a handshake cannot hand the session to OpenVPN', () {
+    test('a user stop during a handshake cannot hand the session to another engine', () {
       final gate = controller.indexOf(
         'if (_manualDisconnect) {\n      _log.addLog(\'[VpnController] Connect cancelled by user\');',
       );
@@ -191,19 +208,35 @@ void main() {
       );
     });
 
-    test('credentials stay inlined as an <auth-user-pass> block', () {
-      expect(read(candidates), contains('<auth-user-pass>'));
-      expect(controller, contains('<auth-user-pass>'));
+    // No config text is built in Dart anymore; the VPN Gate credentials
+    // live in the native dialers where the extension can read them.
+    test('credentials are compiled into the native engines, never prompted', () {
+      expect(controller, isNot(contains('<auth-user-pass>')));
+      expect(iosSession, contains('"VPNGATE", "vpn", "vpn"'));
+      expect(macosSession, contains('"VPNGATE", "vpn", "vpn"'));
+      expect(softEtherKt, contains('"VPNGATE", "vpn", "vpn"'));
     });
   });
 
   group('Apple markers and extension hygiene', () {
-    test('the controller emits the host/SNI markers the extension reads', () {
-      expect(controller, contains('# bulb-host'));
-      expect(controller, contains('# bulb-sni'));
+    // The config-text marker flow is gone with the OpenVPN engine removal:
+    // the Dart controller no longer builds profiles. The Apple extensions
+    // still honour the markers for the config-driven path, and the Dart
+    // dial sends the same host/sni/port keys the Android service reads.
+    test('the Apple providers still read the bulb-host/bulb-sni markers', () {
       expect(iosProvider, contains('name: "bulb-host"'));
       expect(iosProvider, contains('name: "bulb-sni"'));
       expect(macosProvider, contains('name: "bulb-host"'));
+      expect(macosProvider, contains('name: "bulb-sni"'));
+    });
+
+    test('the Dart side sends the exact keys the Android service reads', () {
+      expect(softetherDart, contains("'host': dial"));
+      expect(softetherDart, contains("'sni': sni"));
+      expect(softetherDart, contains("'port': port"));
+      expect(mainActivityKt, contains('argument<String>("host")'));
+      expect(mainActivityKt, contains('argument<String>("sni")'));
+      expect(mainActivityKt, contains('argument<Int>("port")'));
     });
 
     // sslDebug=3 jetsammed the iOS 16 packet tunnel extension.
@@ -316,16 +349,16 @@ void main() {
   });
 
   group('relay selection', () {
-    test('OpenVPN dials are pinned to TCP 443', () {
-      expect(controller, contains('_tcp443DialList'));
-      expect(controller, contains('Candidate.withPort(c, 443)'));
+    test('the SoftEther dial carries the probed port, 443 by default', () {
+      expect(softetherDart, contains('int port = 443'));
+      expect(controller, contains('port: target.port'));
     });
 
     // A country pick with 0 reachable listeners used to burn the whole budget
     // dialling known-dead hosts.
-    test('strict selection fails fast instead of rotating dead hosts', () {
-      expect(controller, contains('if (orderedReachable.isEmpty)'));
-      expect(controller, contains('skipping dead-host rotation'));
+    test('a country pick with nothing reachable fails fast and says so', () {
+      expect(controller, contains('No reachable SoftEther relay for'));
+      expect(controller, contains('skipping SoftEther'));
     });
 
     test('a country pick still gets proven escape relays', () {

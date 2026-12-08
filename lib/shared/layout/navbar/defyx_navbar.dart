@@ -109,7 +109,7 @@ class _NavDestination extends StatelessWidget {
               curve: Curves.easeOut,
               height: 2,
               width: active ? 18 : 0,
-              color: s.connected,
+              color: s.accent,
             ),
             const SizedBox(height: 4),
             Text(

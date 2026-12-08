@@ -1,11 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io'
-    show HttpClient, HttpHeaders, HttpStatus, Platform, SecureSocket, Socket;
+    show HttpClient, HttpHeaders, HttpStatus, Platform, SecureSocket;
 import 'dart:math' show Random;
 
 import 'package:firebase_crashlytics/firebase_crashlytics.dart';
-import 'package:openvpn_dart/vpn_status.dart' as engine;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:bulbvpn/core/data/local/vpn_data/vpn_data.dart';
 import 'package:bulbvpn/modules/core/vpn_service.dart';
@@ -21,7 +20,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:bulbvpn/modules/core/network.dart';
 import 'package:bulbvpn/modules/core/log.dart';
 import 'package:bulbvpn/modules/core/softether_vpn.dart';
-import 'package:bulbvpn/modules/core/doh_resolver.dart';
 import 'package:bulbvpn/modules/core/data_plane_probe.dart';
 import 'package:bulbvpn/modules/core/network_identity.dart';
 import 'package:bulbvpn/modules/core/relay_memory.dart';
@@ -102,34 +100,15 @@ class VpnController {
   // ---------------------------------------------------------------------------
   // Rotation tuning
   // ---------------------------------------------------------------------------
-  /// Time we allow one candidate to reach `connected` before moving on.
-  static const _androidAttemptWatchdog = Duration(seconds: 18);
-  static const _appleAttemptWatchdog = Duration(seconds: 50);
-
-  /// SoftEther is dialled before OpenVPN on Apple. The native connect timeout
-  /// is 20s; this is the outer backstop, not the normal failure path. A dead
-  /// relay now returns after the native timeout instead of retrying the
-  /// password handshake and waiting twice as long.
-  static const _appleSoftEtherWatchdog = Duration(seconds: 35);
-
   /// Hard ceiling for one user-visible connect press. Without this, a picked
-  /// country with dead relays could rotate through SoftEther and then eight
-  /// OpenVPN candidates, leaving the orb on "Connecting" for minutes.
+  /// country with dead relays could burn the whole press in one dial loop,
+  /// leaving the orb on "Connecting" for minutes.
   static const _androidConnectBudget = Duration(seconds: 100);
   static const _appleConnectBudget = Duration(seconds: 55);
-
-  /// OpenVPN on iOS does not report connected until the extension applies
-  /// tunnel settings. 10s expired while that handshake was still running.
-  Duration get _attemptWatchdog => Platform.isIOS || Platform.isMacOS
-      ? _appleAttemptWatchdog
-      : _androidAttemptWatchdog;
 
   Duration get _connectBudget => Platform.isIOS || Platform.isMacOS
       ? _appleConnectBudget
       : _androidConnectBudget;
-
-  /// Per-candidate TCP reachability probe budget.
-  static const _probeTimeout = Duration(milliseconds: 800);
 
   /// Relays swept in one TLS-probe wave once a shortlist proves censored.
   static const _sweepBatch = 20;
@@ -138,18 +117,6 @@ class VpnController {
   /// carriers that complete the handshake and then drop the payload, so the
   /// probe performs a full TLS handshake with a mobile-tolerant ceiling.
   static const _softEtherProbeTimeout = Duration(seconds: 3);
-
-  /// How many OpenVPN relays we dial per connect press.
-  static const _maxAttempts = 8;
-
-  /// TCP 443 hosts probed before the first dial. The proven subnet is
-  /// included whole; the rest of the budget is other subnets.
-  static const _maxProbe = 16;
-
-  /// Relays in this /24 are the ones that have reached CONNECTED on the
-  /// Apple OpenVPN 3 stack (TLS 1.0, TCP 443). Other VPN Gate hosts often
-  /// accept the socket, print VERIFY OK, and never PUSH.
-  static const _provenSubnet = '219.100.37';
 
   /// A connected SoftEther session is measured once with this request. The
   /// native engine reports CONNECTED as soon as the SSL session is up; a
@@ -182,9 +149,10 @@ class VpnController {
   ];
 
   /// The relay that reached CONNECTED on the iPhone (18 Oct 19:56Z).
-  static const _provenFirstIp = '219.100.37.105';
-  static const _lastGoodKey = 'bulbvpn_last_good_server_v1';
   static const _lastSslKey = 'bulbvpn_last_ssl_v1';
+  /// Legacy pre-REALITY key, removed on disconnect so stale picks cannot
+  /// resurrect a dead relay class.
+  static const _lastGoodKey = 'bulbvpn_last_good_server_v1';
 
   /// Bumped by stop/disconnect to cancel an in-flight rotation loop.
   int _rotationGeneration = 0;
@@ -381,7 +349,6 @@ class VpnController {
   static String _engineName(TunnelProtocol protocol) => switch (protocol) {
     TunnelProtocol.reality => 'reality',
     TunnelProtocol.softEther => 'softether',
-    TunnelProtocol.openVpn => 'openvpn',
     TunnelProtocol.none => 'unknown',
   };
 
@@ -494,7 +461,6 @@ class VpnController {
       final engine = switch (state.protocol) {
         TunnelProtocol.reality => 'reality',
         TunnelProtocol.softEther => 'softether',
-        TunnelProtocol.openVpn => 'openvpn',
         TunnelProtocol.none => 'unknown',
       };
       _reachability.markDead(relayReachabilityKey(relay.dial, relay.port));
@@ -642,6 +608,12 @@ class VpnController {
       );
       await _connect(auto: true);
     });
+  }
+
+  String _subnet(String ip) {
+    final parts = ip.split('.');
+    if (parts.length < 3) return ip;
+    return '${parts[0]}.${parts[1]}.${parts[2]}';
   }
 
   Future<void> _primeNetworkWatcher() async {
@@ -901,46 +873,6 @@ class VpnController {
   // ---------------------------------------------------------------------------
 
   /// Decoded config for one candidate server, with inline `auth-user-pass`.
-  Candidate? _candidateFromB64(
-    String b64, {
-    String? fallbackIp,
-    int? csvPing,
-    String sni = '',
-    String countryCode = '',
-    String countryName = '',
-  }) {
-    final decoded = decodeOvpn(b64);
-    if (decoded == null || !decoded.contains('<ca>')) return null;
-    final withAuth = configForCurrentEngine(decoded);
-    return Candidate.fromConfig(
-      withAuth,
-      fallbackIp: fallbackIp,
-      csvPing: csvPing,
-      sni: sni,
-      countryCode: countryCode,
-      countryName: countryName,
-    );
-  }
-
-  Future<String?> _readLastGood() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      return prefs.getString(_lastGoodKey);
-    } catch (_) {
-      return null;
-    }
-  }
-
-  Future<void> _saveLastGood(Candidate c) async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(
-        _lastGoodKey,
-        jsonEncode({'ip': c.ip, 'port': c.port, 'b64': c.b64}),
-      );
-    } catch (_) {}
-  }
-
   Future<RelayTarget?> _readLastSsl() async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -1150,8 +1082,7 @@ class VpnController {
           }
         }
         // Country SoftEther can be entirely unreachable (Mac log 20 Oct:
-        // SoftEther probe 0/5 for RU, then OpenVPN burned the 55s budget on
-        // the same dead hosts). Keep proven / measured SoftEther after the
+        // SoftEther probe 0/5 for RU). Keep proven / measured SoftEther after the
         // country list so the TCP probe can still land a live tunnel. The
         // home screen shows the relay that actually connected.
         final beforeEscape = picked.length;
@@ -1442,309 +1373,6 @@ class VpnController {
   /// Builds the full candidate list: last-good first, then the on-device
   /// catalog, then a network fetch when the catalog is empty.
   /// (official CSV, then mirror), then the UI-cached server list.
-  Future<List<Candidate>> _buildCandidates(ProviderContainer container) async {
-    final candidates = <Candidate>[];
-    final seen = <String>{};
-
-    void addAll(Iterable<Candidate> list) {
-      for (final c in list) {
-        final key = '${c.ip}:${c.port}';
-        if (seen.contains(key)) continue;
-        seen.add(key);
-        candidates.add(c);
-      }
-    }
-
-    // 1) Last known-good server: fastest path on stable networks. In strict
-    //    selection mode the picked server is already first; a remembered
-    //    server from another country must never leak into the rotation.
-    final lastGoodRaw = _strictSelection ? null : await _readLastGood();
-    if (lastGoodRaw != null) {
-      try {
-        final map = jsonDecode(lastGoodRaw) as Map<String, dynamic>;
-        final c = _candidateFromB64(map['b64'] as String);
-        if (c != null) {
-          addAll([c]);
-          _log.addLog(
-            '[VpnController] Last-good server: ${map['ip']}:${map['port']}',
-          );
-        }
-      } catch (_) {}
-    }
-
-    // 2) On-device catalog, ordered by the ping this phone just measured.
-    try {
-      final cachedServers = await container.read(serversProvider.future);
-      final measured = container.read(serverPingProvider).byIp;
-      final ordered = sortByMeasuredPing(cachedServers, measured);
-      final fromCache = <Candidate>[];
-      for (final s in ordered) {
-        if (_strictSelection) {
-          final sameCountry =
-              _serverCountryCode.isNotEmpty &&
-              s.countryShort.toUpperCase() == _serverCountryCode;
-          final sameServer = _serverIp != null && s.ip == _serverIp;
-          if (!sameCountry && !sameServer) continue;
-        }
-        if (s.openVpnConfigBase64.isEmpty) continue;
-        final live = measured[s.ip];
-        final ping = live != null && live.status == PingStatus.ok
-            ? live.ms
-            : s.ping;
-        final c = _candidateFromB64(
-          s.openVpnConfigBase64,
-          fallbackIp: s.ip,
-          csvPing: ping,
-          sni: SoftEtherVpn.fqdn(s.hostName),
-          countryCode: s.countryShort.toUpperCase(),
-          countryName: s.displayCountry,
-        );
-        if (c != null) fromCache.add(c);
-      }
-      addAll(fromCache);
-    } catch (e) {
-      _log.addLog('[VpnController] Cached server list unavailable: $e');
-    }
-
-    if (candidates.isEmpty) {
-      addAll(await _freshCandidates());
-    }
-
-    return candidates;
-  }
-
-  Future<bool> _probe(String ip, int port) {
-    return Socket.connect(ip, port, timeout: _probeTimeout)
-        .then((s) {
-          s.destroy();
-          return true;
-        })
-        .catchError((_) => false);
-  }
-
-  String _subnet(String ip) {
-    final parts = ip.split('.');
-    if (parts.length < 3) return ip;
-    return '${parts[0]}.${parts[1]}.${parts[2]}';
-  }
-
-  bool _isProven(Candidate c) => _subnet(c.ip) == _provenSubnet;
-
-  int _endpointRank(Candidate c) {
-    if (c.ip == _provenFirstIp) return -1;
-    final ping = c.csvPing <= 0 ? 9999 : c.csvPing;
-    final tcp = c.protocol == 'tcp' ? 0 : 100000;
-    // Non-443 ports accept TCP and then never finish. The relays that
-    // reach CONNECTED are TCP 443 inside [_provenSubnet].
-    final provenBias = _isProven(c) ? 0 : 50000;
-    // An exit in the device's own country keeps the region-locked answer the
-    // user is trying to leave, so it ranks behind an equally reachable
-    // foreign exit. It is never removed: a local relay can still be the only
-    // tunnel a carrier allows.
-    final homeBias = HomeRegion.isHome(c.countryCode) ? 200000 : 0;
-    final portBias = c.port == 443 ? 0 : 800;
-    return tcp + provenBias + homeBias + portBias + ping;
-  }
-
-  /// One TCP 443 profile per relay. SoftEther listens there even when the
-  /// published `.ovpn` uses a random port that stalls after VERIFY OK.
-  List<Candidate> _tcp443DialList(List<Candidate> input) {
-    final byIp = <String, Candidate>{};
-    for (final candidate in input) {
-      final on443 = candidate.protocol == 'tcp' && candidate.port == 443
-          ? candidate
-          : Candidate.withPort(candidate, 443);
-      if (on443 == null) continue;
-      byIp.putIfAbsent(on443.ip, () => on443);
-    }
-    final donor = byIp.values.cast<Candidate?>().firstWhere(
-      (candidate) => candidate != null && _isProven(candidate),
-      orElse: () => byIp.values.isEmpty ? null : byIp.values.first,
-    );
-    if (!_strictSelection &&
-        donor != null &&
-        !byIp.containsKey(_provenFirstIp)) {
-      final pinned = _rewriteRemote(donor, _provenFirstIp);
-      if (pinned != null) byIp[_provenFirstIp] = pinned;
-    }
-    final ordered = byIp.values.toList()
-      ..sort((a, b) {
-        if (a.ip == _provenFirstIp) return -1;
-        if (b.ip == _provenFirstIp) return 1;
-        return _endpointRank(a).compareTo(_endpointRank(b));
-      });
-    final proven = ordered.where(_isProven).take(8);
-    final others = ordered.where((c) => !_isProven(c)).take(4);
-    return [...proven, ...others];
-  }
-
-  /// Same OpenVPN profile, different `remote` address.
-  Candidate? _rewriteRemote(Candidate donor, String ip) {
-    final replaced = donor.config.replaceFirstMapped(
-      RegExp(r'^(\s*remote\s+)\S+(\s+\d+)', multiLine: true),
-      (match) => '${match.group(1)}$ip${match.group(2)}',
-    );
-    if (replaced == donor.config) return null;
-    return Candidate(
-      ip: ip,
-      port: 443,
-      protocol: 'tcp',
-      csvPing: 0,
-      b64: donor.b64,
-      config: replaced,
-      sni: donor.sni,
-      countryCode: donor.countryCode,
-      countryName: donor.countryName,
-    );
-  }
-
-  /// One endpoint per /24 per pass, best endpoint first inside each subnet.
-  /// A single low-ping cluster (one operator, same dead path) otherwise
-  /// fills the whole probe and attempt budget.
-  List<Candidate> _spreadSubnets(List<Candidate> input, int limit) {
-    final sorted = [...input]
-      ..sort((a, b) => _endpointRank(a).compareTo(_endpointRank(b)));
-    final groups = <String, List<Candidate>>{};
-    for (final candidate in sorted) {
-      groups.putIfAbsent(_subnet(candidate.ip), () => []).add(candidate);
-    }
-    final picked = <Candidate>[];
-    final index = {for (final key in groups.keys) key: 0};
-    while (picked.length < limit) {
-      var added = false;
-      for (final entry in groups.entries) {
-        final i = index[entry.key]!;
-        if (i >= entry.value.length) continue;
-        picked.add(entry.value[i]);
-        index[entry.key] = i + 1;
-        added = true;
-        if (picked.length >= limit) break;
-      }
-      if (!added) break;
-    }
-    return picked;
-  }
-
-  /// Probes candidates in parallel batches. Reachable endpoints are tried
-  /// first, and both groups are spread across subnets.
-  Future<List<Candidate>> _rankByReachability(List<Candidate> input) async {
-    final shortlist = _spreadSubnets(input, _maxProbe);
-    final subnets = shortlist.map((c) => _subnet(c.ip)).toSet().length;
-    _log.addLog(
-      '[VpnController] Probing ${shortlist.length} candidate endpoints across $subnets subnets...',
-    );
-
-    final results = <Candidate>[]; // reachable
-    final dead = <Candidate>[]; // unreachable
-
-    for (var i = 0; i < shortlist.length; i += 10) {
-      final batch = shortlist.sublist(i, (i + 10).clamp(0, shortlist.length));
-      final probes = await Future.wait([
-        for (final c in batch) _probe(c.ip, c.port),
-      ]);
-      for (var j = 0; j < batch.length; j++) {
-        if (probes[j]) {
-          results.add(batch[j]);
-        } else {
-          dead.add(batch[j]);
-        }
-      }
-    }
-
-    List<Candidate> provenFirst(List<Candidate> list) {
-      final proven = list.where(_isProven);
-      final rest = list.where((c) => !_isProven(c));
-      return [...proven, ...rest];
-    }
-
-    var orderedReachable = provenFirst(results);
-    var orderedDead = provenFirst(dead);
-    _log.addLog(
-      '[VpnController] Probe results: ${orderedReachable.length} reachable, ${orderedDead.length} dead',
-    );
-    for (final c in orderedReachable.take(5)) {
-      _log.addLog(
-        '[VpnController]   reachable: ${c.ip}:${c.port} (ping ${c.csvPing})',
-      );
-    }
-
-    if (orderedReachable.isEmpty) {
-      final fresh = await _freshCandidates();
-      final freshSorted = [...fresh]
-        ..sort((a, b) => _endpointRank(a).compareTo(_endpointRank(b)));
-      final seen = input.map((c) => '${c.ip}:${c.port}').toSet();
-      final extra = <Candidate>[];
-      for (final candidate in freshSorted) {
-        if (extra.length >= _maxProbe) break;
-        final on443 = candidate.protocol == 'tcp' && candidate.port == 443
-            ? candidate
-            : Candidate.withPort(candidate, 443);
-        if (on443 == null) continue;
-        if (!seen.add('${on443.ip}:${on443.port}')) continue;
-        if (_strictSelection && _serverCountryCode.isNotEmpty) {
-          final sameServer = _serverIp != null && on443.ip == _serverIp;
-          final sameCountry =
-              on443.countryCode.toUpperCase() == _serverCountryCode;
-          if (!sameServer && !sameCountry) continue;
-        }
-        extra.add(on443);
-      }
-      if (extra.isNotEmpty) {
-        _log.addLog('[VpnController] Probing ${extra.length} fresh endpoints');
-        final freshReachable = <Candidate>[];
-        final freshDead = <Candidate>[];
-        for (var i = 0; i < extra.length; i += 10) {
-          final batch = extra.sublist(i, (i + 10).clamp(0, extra.length));
-          final probes = await Future.wait([
-            for (final c in batch) _probe(c.ip, c.port),
-          ]);
-          for (var j = 0; j < batch.length; j++) {
-            (probes[j] ? freshReachable : freshDead).add(batch[j]);
-          }
-        }
-        _log.addLog(
-          '[VpnController] Fresh probe: ${freshReachable.length} reachable, '
-          '${freshDead.length} dead',
-        );
-        orderedReachable = provenFirst(freshReachable);
-        // The fresh list is newer than the bundled catalog, but a blocked TCP
-        // probe still does not prove the dial is dead. Keep both as fallback.
-        orderedDead = [...provenFirst(freshDead), ...orderedDead];
-      }
-    }
-
-    if (orderedReachable.isEmpty) {
-      // A picked country whose every SoftEther and OpenVPN listener is dead
-      // used to keep dialling "unprobed" hosts until the connect budget
-      // expired (RU on Mac: Connecting for ~55s). Fail the OpenVPN path
-      // immediately; SoftEther escape already ran above.
-      if (_strictSelection) {
-        _log.addLog(
-          '[VpnController] No reachable OpenVPN listener for '
-          '$_serverLabel; skipping dead-host rotation',
-        );
-        return const <Candidate>[];
-      }
-      for (final c in orderedDead.take(5)) {
-        _log.addLog(
-          '[VpnController]   will try (unprobed): ${c.ip}:${c.port} '
-          '(ping ${c.csvPing})',
-        );
-      }
-    }
-    return [...orderedReachable, ...orderedDead];
-  }
-
-  // ---------------------------------------------------------------------------
-  // Connect flow
-  // ---------------------------------------------------------------------------
-
-  /// Single entry point. A manual press resets recovery; an automatic retry
-  /// keeps the bounded budget and reschedules if this attempt also fails.
-  ///
-  /// [slowRotation] marks the one automatic switch made after a tunnel came
-  /// up but carried almost no data. It must not re-arm itself, otherwise a
-  /// fleet of congested relays could loop forever.
   Future<void> _connect({bool auto = false, bool slowRotation = false}) async {
     final container = _container;
     if (container == null) return;
@@ -1940,7 +1568,7 @@ class VpnController {
       final profile = await _vpnService.ensureAppleVpnProfile();
       _log.addLog('[VpnController] Apple VPN profile ready: $profile');
       if (!profile) {
-        connectionNotifier.setError(detail: 'VPN profile not installed — allow the system prompt');
+        connectionNotifier.setError(detail: 'Allow the VPN prompt in Settings, then try again');
         _vibrationService.vibrateError();
         return;
       }
@@ -1964,23 +1592,23 @@ class VpnController {
             serverLabel: _serverLabel,
           );
         } catch (_) {}
-        connectionNotifier.setError(detail: 'no working path on this network');
+        connectionNotifier.setError(detail: "Couldn't connect on this network. Try again.");
         _vibrationService.vibrateError();
         return;
       }
     }
 
     // Android dials only REALITY/XHTTP: the carriers it serves black-hole the
-    // VPN-handshake engines, so a SoftEther/OpenVPN fallback cannot connect
-    // there. Apple platforms keep SoftEther first with OpenVPN as the backup
-    // until the packet-tunnel extension carries REALITY.
+    // VPN-handshake engines, so a SoftEther fallback cannot connect there.
+    // Apple platforms dial REALITY first, with the native SoftEther tunnel as
+    // the backup before the connect fails.
     _attemptedDial = true;
     _connectStartedAt = DateTime.now();
     _publishTrace(clear: true);
     _startConnectBudget();
     if (Platform.isIOS || Platform.isMacOS) {
       // Try REALITY first on Apple platforms — it's the censorship-resistant
-      // engine that works when SoftEther/OpenVPN are blocked by the carrier.
+      // engine that works when SoftEther is blocked by the carrier.
       if (await _tryReality(container, connectionNotifier)) {
         return;
       }
@@ -1988,14 +1616,14 @@ class VpnController {
       if (await _tryAppleSoftEther(container, connectionNotifier)) {
         return;
       }
-      // SoftEther also failed: fall through to the OpenVPN path below.
+      // Both engines failed: fall through to the terminal error below.
     }
     if (Platform.isAndroid) {
       // Tear down any legacy SoftEther tunnel from an older build before the
       // REALITY dial. Nothing on Android dials SoftEther anymore.
       await SoftEtherVpn.disconnect();
       if (_strictSelection) {
-        // The pick came from the VPN Gate list or an imported OpenVPN config,
+        // The pick came from the VPN Gate list or an imported profile,
         // and neither engine is dialled here. Saying so is the difference
         // between "the app chose a country I did not ask for" and a bug.
         _log.addLog(
@@ -2011,9 +1639,9 @@ class VpnController {
       // a failure; do not override it with an error state.
       if (_manualDisconnect || _connectQueued) return;
       // REALITY/XHTTP is the only mechanism on Android. The carriers this
-      // app serves black-hole SoftEther and OpenVPN, so a fallback would burn
-      // the whole connect budget on engines that cannot complete a handshake
-      // and then report the same failure slower.
+      // app serves black-hole SoftEther, so a fallback would burn the whole
+      // connect budget on an engine that cannot complete a handshake and
+      // then report the same failure slower.
       _log.addLog(
         _realityDialsAttempted == 0
             ? '[VpnController] No tunnel on Android: REALITY/XHTTP dialled '
@@ -2031,7 +1659,7 @@ class VpnController {
           serverLabel: _serverLabel,
         );
       } catch (_) {}
-      connectionNotifier.setError(detail: 'no working path on this network');
+      connectionNotifier.setError(detail: "Couldn't connect on this network. Try again.");
       _vibrationService.vibrateError();
       return;
     }
@@ -2041,7 +1669,7 @@ class VpnController {
       _log.addLog('[VpnController] Windows permission result: $ok');
       if (!ok) {
         _log.addLog('[VpnController] Windows VPN permission denied');
-        connectionNotifier.setError(detail: 'Windows VPN permission denied');
+        connectionNotifier.setError(detail: 'VPN permission was denied. Allow it in system settings.');
         _vibrationService.vibrateError();
         return;
       }
@@ -2050,14 +1678,14 @@ class VpnController {
         '[VpnController] No tunnel on Windows: REALITY/XHTTP dialled '
         '$_realityDialsAttempted candidates and none moved data',
       );
-      connectionNotifier.setError(detail: 'No REALITY relay could connect on Windows');
+      connectionNotifier.setError(detail: "Couldn't connect on this network. Try again.");
       _vibrationService.vibrateError();
       return;
     }
 
-    // The user may have pressed disconnect (or picked another relay, which is
-    // queued) while a SoftEther handshake was unwinding. Never fall through to
-    // the OpenVPN path after that: it would open a tunnel the user closed.
+    // REALITY could not carry this network. On Apple the SoftEther dial above
+    // had its chance; there is no third engine to fall back to (OpenVPN is
+    // removed — its AGPL-3.0 license cannot ship in this app).
     if (_manualDisconnect) {
       _log.addLog('[VpnController] Connect cancelled by user');
       return;
@@ -2066,211 +1694,14 @@ class VpnController {
       _log.addLog('[VpnController] Connect superseded by a queued relay');
       return;
     }
-
-    // A picked server is tried first. It does not replace the rest of the
-    // list: one stalled endpoint used to end the whole connect.
-    final preferred = <Candidate>[];
-    if (_serverConfig != null) {
-      _log.addLog('[VpnController] Selected server tried first: $_serverLabel');
-      final c = _candidateFromB64(base64Encode(utf8.encode(_serverConfig!)));
-      if (c != null) {
-        // UDP rarely dials on filtered paths. TCP 443 is the SoftEther
-        // listener that finishes OpenVPN; keep the profile port as a backup.
-        final on443 = c.port == 443 ? c : (Candidate.withPort(c, 443) ?? c);
-        preferred.add(on443);
-        if (c.port != 443) {
-          final tcp = Candidate.asTcp(c) ?? c;
-          preferred.add(tcp);
-        }
-      }
-    }
-
-    final fetchGen = ++_rotationGeneration;
-    final built = await _buildCandidates(container);
-    if (fetchGen != _rotationGeneration) return;
-
-    final seen = <String>{};
-    final candidates = <Candidate>[];
-    void addCandidate(Candidate candidate) {
-      if (seen.add('${candidate.ip}:${candidate.port}')) {
-        candidates.add(candidate);
-      }
-    }
-
-    for (final candidate in preferred) {
-      addCandidate(candidate);
-    }
-    for (final candidate in built) {
-      addCandidate(candidate);
-    }
-    if (candidates.isEmpty) {
-      _log.addLog('[VpnController] ERROR: No server config available');
-      try {
-        await _analyticsService.logVpnFailed(
-          ip: 'no_server',
-          ping: 0,
-          rawStage: 'no_config',
-          serverLabel: _serverLabel,
-        );
-      } catch (_) {}
-      connectionNotifier.setError(detail: 'no working path on this network');
-      _vibrationService.vibrateError();
-      return;
-    }
-
-    final dialable = _tcp443DialList(candidates);
-    final ranked = await _rankByReachability(
-      dialable.isEmpty ? candidates : dialable,
-    );
-    final pinned = _strictSelection
-        ? const <Candidate>[]
-        : ranked.where((c) => c.ip == _provenFirstIp).toList();
-    if (pinned.isNotEmpty) {
-      ranked.removeWhere((c) => c.ip == _provenFirstIp);
-      ranked.insert(0, pinned.first);
-    }
-    if (ranked.isEmpty) {
-      _log.addLog('[VpnController] ERROR: no candidates after ranking');
-      connectionNotifier.setError(detail: 'no working path on this network');
-      _vibrationService.vibrateError();
-      return;
-    }
-
-    final gen = ++_rotationGeneration;
-    final traceTotal = ranked.length < _maxAttempts
-        ? ranked.length
-        : _maxAttempts;
-    var dial = 0;
-    for (final candidate in ranked.take(_maxAttempts)) {
-      if (gen != _rotationGeneration) {
-        _log.addLog('[VpnController] Rotation cancelled');
-        return;
-      }
-      if (_manualDisconnect) {
-        _log.addLog('[VpnController] Connect cancelled by user');
-        try {
-          await _vpnService.disconnect();
-        } catch (_) {}
-        return;
-      }
-      if (_connectQueued) {
-        _log.addLog('[VpnController] Connect superseded by a queued relay');
-        return;
-      }
-      dial++;
-      connectionNotifier.setConnecting();
-      _publishTrace(
-        engine: 'OpenVPN',
-        attempt: dial,
-        total: traceTotal,
-        relay: candidate.countryName.trim().isEmpty
-            ? candidate.ip
-            : candidate.countryName.trim(),
-      );
-      unawaited(_analyticsService.logVpnConnectAttempt('openvpn'));
-      container.read(softEtherHostProvider.notifier).state =
-          '${candidate.ip}:${candidate.port}';
-      _log.addLog(
-        '[VpnController] Attempt ${candidate.ip}:${candidate.port} (${candidate.protocol})...',
-      );
-      try {
-        FirebaseCrashlytics.instance.log(
-          'vpn attempt ${candidate.ip}:${candidate.port}',
-        );
-      } catch (_) {}
-
-      final ok = await _attemptCandidate(candidate);
-      if (gen != _rotationGeneration) return;
-      if (_manualDisconnect) {
-        _log.addLog('[VpnController] Connect cancelled by user');
-        try {
-          await _vpnService.disconnect();
-        } catch (_) {}
-        return;
-      }
-      if (_connectQueued) {
-        _log.addLog('[VpnController] Connect superseded by a queued relay');
-        return;
-      }
-
-      if (ok) {
-        _log.addLog(
-          '[VpnController] CONNECTED via ${candidate.ip}:${candidate.port}',
-        );
-        final relay = await _relayForCandidate(candidate, container);
-        container.read(connectedRelayProvider.notifier).state = relay;
-        container.read(softEtherHostProvider.notifier).state =
-            '${relay.displayName} · ${relay.dial}';
-        // Hold the engine stream while the claim is unproven: a stray
-        // `connected` push from openvpn_dart must not pre-empt the probe. The
-        // flag is released by `_claimTunnelUp` once the session is real.
-        connectionNotifier.holdEngineEvents(true);
-        // Same contract as the SoftEther paths: the handshake alone earns
-        // "checking the first byte", not Connected.
-        connectionNotifier.setAnalyzing();
-        await _saveLastGood(candidate);
-        await RelayMemory.remember(
-          relay,
-          network: await _networkForMemory(),
-          engine: 'openvpn',
-        );
-        if (HomeRegion.isHome(relay.countryCode)) {
-          _log.addLog(
-            '[VpnController] Exit ${relay.dial} is in the device home country '
-            '(${HomeRegion.countryCode}); region-locked services will still '
-            'see it',
-          );
-        }
-        await VpnSessionStore.save(
-          label: relay.label,
-          host: candidate.ip,
-          countryCode: relay.countryCode,
-          countryName: relay.countryName,
-        );
-        unawaited(
-          _verifyTunnelThroughput(
-            relay,
-            container,
-            gen,
-            connectionNotifier,
-            engine: 'openvpn',
-            holdEngine: false,
-          ),
-        );
-        // The press is published as connected by the probe, not here.
-        return;
-      }
-      _log.addLog(
-        '[VpnController] Attempt failed: ${candidate.ip}:${candidate.port}, moving to next candidate',
-      );
-      try {
-        await _analyticsService.logVpnFailed(
-          ip: candidate.ip,
-          ping: candidate.csvPing,
-          rawStage: 'candidate_timeout',
-          serverLabel: _serverLabel,
-        );
-      } catch (_) {}
-    }
-
-    if (gen != _rotationGeneration) return;
-    final tried = ranked.take(_maxAttempts).length;
-    _log.addLog('[VpnController] All $tried attempts failed');
-    // The OpenVPN fallback owns its own VpnService and tears down whatever VPN
-    // interface existed, including a kill-switch block installed after the
-    // SoftEther drop. Put the block back so a dead fallback cannot leak.
-    if (Platform.isAndroid && await SoftEtherVpn.engageLockdown()) {
-      _log.addLog(
-        '[VpnController] Kill switch re-armed after fallback failure',
-      );
-    }
-    connectionNotifier.setError(detail: 'no working path on this network');
+    _log.addLog('[VpnController] No working path on this network');
+    connectionNotifier.setError(detail: "Couldn't connect on this network. Try again.");
     _vibrationService.vibrateError();
     try {
       await _analyticsService.logVpnFailed(
-        ip: 'rotation',
+        ip: 'no_engine',
         ping: 0,
-        rawStage: 'all_candidates_failed',
+        rawStage: 'all_engines_failed',
         serverLabel: _serverLabel,
       );
     } catch (_) {}
@@ -2313,10 +1744,9 @@ class VpnController {
   /// Moves a session from the handshake claim to Connected once the tunnel has
   /// been judged, and only then publishes the press as connected.
   ///
-  /// `holdEngine` is the flag the engine stream is left with: the OpenVPN path
-  /// holds events while the claim is unproven (a stray engine `connected` push
-  /// must not pre-empt the probe) and releases it as soon as the session is
-  /// real, so a later drop is still heard.
+  /// `holdEngine` is the flag the engine stream is left with: the Apple path
+  /// holds events while the claim is unproven and releases them as soon as
+  /// the session is real, so a later drop is still heard.
   Future<void> _claimTunnelUp(
     ConnectionStateNotifier connectionNotifier,
     ProviderContainer container,
@@ -2339,56 +1769,9 @@ class VpnController {
     } catch (_) {}
   }
 
-  /// Resolves the country for an OpenVPN candidate from the catalog or the
-  /// current pick, so the connected pill stays truthful on that path too.
-  Future<RelayTarget> _relayForCandidate(
-    Candidate candidate,
-    ProviderContainer container,
-  ) async {
-    var code = candidate.countryCode.toUpperCase();
-    var name = candidate.countryName;
-    var sni = candidate.sni;
-    var ping = candidate.csvPing;
-    try {
-      final servers = await container.read(serversProvider.future);
-      for (final server in servers) {
-        if (server.ip != candidate.ip) continue;
-        code = server.countryShort.toUpperCase();
-        name = server.displayCountry;
-        sni = SoftEtherVpn.fqdn(server.hostName);
-        if (ping <= 0) ping = server.ping;
-        break;
-      }
-    } catch (_) {}
-    // Only an explicitly picked country may fill a gap. In auto mode an
-    // unknown exit stays unknown instead of inheriting the picker's label.
-    if (code.isEmpty && _strictSelection) {
-      code = _serverCountryCode;
-      name = _serverCountryName;
-    }
-    return RelayTarget(
-      dial: candidate.ip,
-      sni: sni,
-      countryCode: code,
-      countryName: name,
-      pingMs: ping,
-      source: 'openvpn',
-    );
-  }
-
-  /// Probe SoftEther TLS 443 before a native connect. Dead country relays
-  /// used to burn the full SoftEther watchdog while the orb stayed on
-  /// Connecting.
-  ///
-  /// On carriers that drop the TLS payload after completing TCP, the shortlist
-  /// can come back empty or with a single false friend while a handful of
-  /// relays in the wider catalog still work. [container] lets the caller hand
-  /// in the catalog so this step can sweep it instead of giving up.
-  ///
-  /// A relay this network already proved is returned without a probe unless
-  /// [allowImmediate] is false. The native dial is the real verdict; waiting
-  /// for 8-16 TLS handshakes before the first dial made every remembered
-  /// relay pay the price of a cold start.
+  /// SoftEther TLS reachability sweep: asks which targets in [targets] are
+  /// actually reachable on this network before the Apple dial loop tries
+  /// them, reusing remembered verdicts when they are still fresh.
   Future<List<RelayTarget>> _reachableSoftEther(
     List<RelayTarget> targets,
     int generation, {
@@ -2495,7 +1878,7 @@ class VpnController {
 
     if (reachable.isEmpty) {
       // Every bundled relay is dead: ask the source for a newer list before
-      // giving up on SoftEther and spending the rest of the budget on OpenVPN.
+      // giving up on SoftEther entirely.
       final fresh = await _freshCandidates();
       if (generation != _rotationGeneration) return const <RelayTarget>[];
       final seen = targets.map((t) => t.dial).toSet();
@@ -2803,7 +2186,7 @@ class VpnController {
   /// Both engines report CONNECTED as soon as their handshake is up. A relay
   /// that is congested, throttled by the carrier, or silently dropping
   /// forwarded traffic still looks healthy until the user loads a page. SoftEther
-  /// and OpenVPN hold the claim at `analyzing` until this answers: it records
+  /// and hold the claim at `analyzing` until this answers: it records
   /// what the relay delivered for future ranking, promotes the session to
   /// Connected only on bytes that crossed, and switches once when the result is
   /// near zero.
@@ -3001,8 +2384,8 @@ class VpnController {
     return done.future;
   }
 
-  /// SoftEther inside the Apple packet tunnel. The profile is a marker the
-  /// extension reads; OpenVPN never sees it when this path connects.
+  /// SoftEther inside the Apple packet tunnel, dialled natively over the
+  /// method channel. No config file is materialized for this path.
   ///
   /// Same two-phase shape as Android: proved relays are dialled first and
   /// probing only runs once those dials fail.
@@ -3090,41 +2473,31 @@ class VpnController {
       _log.addLog(
         '[VpnController] Apple SoftEther ${target.dial} (${target.countryCode})',
       );
-      final config =
-          '''
-# bulb-host ${target.dial}
-# bulb-sni ${target.sni}
-client
-dev tun
-proto tcp
-remote ${target.dial} ${target.port}
-nobind
-<auth-user-pass>
-vpn
-vpn
-</auth-user-pass>
-''';
-      final candidate = Candidate(
-        ip: target.dial,
+      // Native tunnel: the platform channel owns dialing and the 40s
+      // handshake timeout. No userspace OpenVPN engine is involved.
+      final result = await SoftEtherVpn.connect(
+        dial: target.dial,
+        sni: target.sni,
         port: target.port,
-        protocol: 'tcp',
-        csvPing: target.pingMs,
-        b64: '',
-        config: config,
       );
-      final ok = await _attemptCandidate(
-        candidate,
-        watchdogDuration: _appleSoftEtherWatchdog,
-      );
+      // Engine missing on this platform (e.g. no native tunnel outside
+      // Android/iOS targets): fail fast without scoring the relays, which
+      // were never actually dialled.
+      if (result.detail == 'tunnel not available on this platform') {
+        _log.addLog(
+          '[VpnController] SoftEther engine unavailable; skipping dial loop',
+        );
+        return false;
+      }
       if (generation != _rotationGeneration) return false;
       if (_manualDisconnect) {
         try {
-          await _vpnService.disconnect();
+          await SoftEtherVpn.disconnect(reason: 'user');
         } catch (_) {}
         return false;
       }
       if (_connectQueued) return false;
-      if (ok) {
+      if (result.ok) {
         _log.addLog('[VpnController] CONNECTED via SoftEther ${target.dial}');
         final relay = target.copyWith(source: 'softether');
         await _markRelayConnected(
@@ -3145,7 +2518,9 @@ vpn
         );
         return true;
       }
-      _log.addLog('[VpnController] Apple SoftEther failed ${target.dial}');
+      _log.addLog(
+        '[VpnController] Apple SoftEther failed ${target.dial}: ${result.detail}',
+      );
       await _recordSoftEtherFailure(target);
     }
     return false;
@@ -3236,8 +2611,8 @@ vpn
   /// Every dial is a complete TLS session to a benign host, so a carrier that
   /// fingerprints and drops VPN handshakes still sees ordinary HTTPS. Android
   /// dials nothing else: the networks this app serves forward TCP 443 and drop
-  /// the ports SoftEther and OpenVPN need, where neither engine completed a
-  /// handshake. Apple still runs those and does not reach this path.
+  /// the ports SoftEther needs, where neither SoftEther nor REALITY completed
+  /// a handshake. Apple reaches this path as the first-dialed engine.
   /// The community pool is on unless the user turned it off; a relay
   /// they imported is always dialled, switch or not.
   ///
@@ -3565,152 +2940,6 @@ vpn
     return false;
   }
 
-  /// Connects to one candidate and waits up to [_attemptWatchdog] for the
-  /// engine to report `connected`. Returns false on timeout / engine failure.
-  ///
-  /// Important: [VpnService.connect] must not gate the watchdog. On iOS,
-  /// `configureVPN` → `saveToPreferences` can sit pending while NEVPN is
-  /// already `.connecting`; awaiting it alone left the UI on "opening tunnel"
-  /// forever even after the timer fired.
-  Future<bool> _attemptCandidate(
-    Candidate candidate, {
-    Duration? watchdogDuration,
-  }) async {
-    // Tear down any stuck prior dial before we listen — otherwise a
-    // disconnect event from cleanup would finish(false) immediately.
-    try {
-      await _vpnService.disconnect();
-    } catch (_) {}
-    await _waitUntilNotConnecting();
-
-    final dial = await _withDohResolved(candidate);
-
-    final completer = Completer<bool>();
-    late final StreamSubscription<engine.ConnectionStatus> sub;
-    late final Timer watchdog;
-    // Ignore disconnect until connect has been requested (NE may replay idle).
-    var armed = false;
-
-    void finish(bool result) {
-      if (!completer.isCompleted) {
-        watchdog.cancel();
-        sub.cancel();
-        completer.complete(result);
-      }
-    }
-
-    sub = _vpnService.statusStream().listen(
-      (engine.ConnectionStatus status) {
-        switch (status) {
-          case engine.ConnectionStatus.connected:
-            _log.addLog('[VpnController] Engine reported CONNECTED');
-            finish(true);
-            break;
-          case engine.ConnectionStatus.disconnected:
-            if (!armed) return;
-            _log.addLog(
-              '[VpnController] Engine reported DISCONNECTED during attempt',
-            );
-            finish(false);
-            break;
-          case engine.ConnectionStatus.connecting:
-            armed = true;
-            break;
-          default:
-            break;
-        }
-      },
-      onError: (Object e) {
-        _log.addLog('[VpnController] statusStream error: $e');
-        finish(false);
-      },
-    );
-
-    final attemptWatchdog = watchdogDuration ?? _attemptWatchdog;
-    watchdog = Timer(attemptWatchdog, () {
-      _log.addLog(
-        '[VpnController] Watchdog fired for ${dial.ip}:${dial.port} '
-        '(no tunnel in ${attemptWatchdog.inSeconds}s)',
-      );
-      finish(false);
-    });
-
-    // Race connect against the status/watchdog completer. A hung
-    // saveToPreferences must not freeze candidate rotation.
-    unawaited(() async {
-      try {
-        if (completer.isCompleted) return;
-        armed = true;
-        await _vpnService.connect(config: dial.config, name: 'BULBVPN');
-        _log.addLog(
-          '[VpnController] connect() returned for ${dial.ip}:${dial.port}',
-        );
-      } catch (e, stackTrace) {
-        _log.addLog('[VpnController] connect() threw: $e');
-        try {
-          await FirebaseCrashlytics.instance.recordError(
-            e,
-            stackTrace,
-            reason: 'VpnService.connect ${dial.ip}',
-            fatal: false,
-          );
-        } catch (_) {}
-        finish(false);
-      }
-    }());
-
-    final result = await completer.future;
-    if (!result) {
-      try {
-        await _vpnService.disconnect();
-      } catch (_) {}
-      await _waitUntilNotConnecting();
-    }
-    return result;
-  }
-
-  /// Prefer IP literals in the OpenVPN `remote` line via DoH when the profile
-  /// still names a hostname (blocked or poisoned system DNS).
-  Future<Candidate> _withDohResolved(Candidate candidate) async {
-    final host = DohResolver.remoteHost(candidate.config) ?? candidate.ip;
-    if (DohResolver.isIpv4(host)) return candidate;
-    final ip = await DohResolver.resolve(host);
-    if (ip == null) {
-      _log.addLog('[VpnController] DoH miss for relay host');
-      return candidate;
-    }
-    _log.addLog('[VpnController] DoH resolved relay → $ip');
-    return Candidate(
-      ip: ip,
-      port: candidate.port,
-      protocol: candidate.protocol,
-      csvPing: candidate.csvPing,
-      b64: candidate.b64,
-      config: DohResolver.rewriteRemoteHost(candidate.config, ip),
-      sni: candidate.sni,
-      countryCode: candidate.countryCode,
-      countryName: candidate.countryName,
-    );
-  }
-
-  /// Polls until the engine leaves connecting, or a short budget expires.
-  Future<void> _waitUntilNotConnecting() async {
-    final deadline = DateTime.now().add(const Duration(seconds: 4));
-    while (DateTime.now().isBefore(deadline)) {
-      try {
-        final status = await _vpnService.getStatus();
-        if (status != engine.ConnectionStatus.connecting &&
-            status != engine.ConnectionStatus.disconnecting) {
-          return;
-        }
-      } catch (_) {
-        return;
-      }
-      await Future<void>.delayed(const Duration(milliseconds: 200));
-    }
-  }
-
-  /// Drops the current tunnel and opens the relay that is selected now.
   Future<void> reconnect() async {
     final container = _container;
     if (container == null) return;
@@ -3726,9 +2955,8 @@ vpn
     container.read(connectedRelayProvider.notifier).state = null;
     await RealityEngine.instance.stop();
     await SoftEtherVpn.disconnect();
-    // OpenVPN owns a VpnService of its own. Leaving it up while a new dial
-    // starts means two tunnels race for the interface and the old one keeps
-    // carrying traffic under a relay the UI no longer names.
+    // Tear down any tunnel left up so a new dial never races an old session
+    // for the interface.
     try {
       await _vpnService.disconnect();
     } catch (_) {}

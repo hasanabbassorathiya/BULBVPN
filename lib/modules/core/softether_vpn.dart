@@ -125,6 +125,10 @@ class SoftEtherVpn {
       return (ok: false, detail: 'timeout');
     } on PlatformException catch (error) {
       return (ok: false, detail: error.message ?? error.code);
+    } on MissingPluginException {
+      // No native tunnel on this platform (e.g. macOS): fail the dial,
+      // don't crash the connect flow.
+      return (ok: false, detail: 'tunnel not available on this platform');
     }
   }
 

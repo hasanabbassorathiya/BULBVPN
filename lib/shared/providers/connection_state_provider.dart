@@ -4,7 +4,6 @@ import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_vless/flutter_vless.dart';
-import 'package:openvpn_dart/vpn_status.dart' as vpn_status;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:bulbvpn/modules/core/log.dart';
 import 'package:bulbvpn/modules/core/reality/reality_engine.dart';
@@ -35,13 +34,11 @@ extension ConnectionStatusExtension on ConnectionStatus {
 enum TunnelProtocol {
   none,
   softEther,
-  openVpn,
   reality;
 
   String get label => switch (this) {
     TunnelProtocol.none => 'Automatic',
     TunnelProtocol.softEther => 'SoftEther',
-    TunnelProtocol.openVpn => 'OpenVPN',
     TunnelProtocol.reality => 'REALITY',
   };
 }
@@ -49,9 +46,6 @@ enum TunnelProtocol {
 class ConnectionState {
   /// App-level connection status (superset: adds loading/analyzing/error/noInternet).
   final ConnectionStatus status;
-
-  /// Engine status from openvpn_dart (connecting/connected/disconnecting/disconnected/unknown).
-  final vpn_status.ConnectionStatus? vpnStatus;
 
   /// Cumulative session bytes downloaded (fed to the throughput gauge).
   final int totalDownload;
@@ -70,7 +64,6 @@ class ConnectionState {
 
   const ConnectionState({
     this.status = ConnectionStatus.disconnected,
-    this.vpnStatus,
     this.totalDownload = 0,
     this.totalUpload = 0,
     this.hasUpload = false,
@@ -80,7 +73,6 @@ class ConnectionState {
 
   ConnectionState copyWith({
     ConnectionStatus? status,
-    vpn_status.ConnectionStatus? vpnStatus,
     int? totalDownload,
     int? totalUpload,
     bool? hasUpload,
@@ -89,7 +81,6 @@ class ConnectionState {
   }) {
     return ConnectionState(
       status: status ?? this.status,
-      vpnStatus: vpnStatus ?? this.vpnStatus,
       totalDownload: totalDownload ?? this.totalDownload,
       totalUpload: totalUpload ?? this.totalUpload,
       hasUpload: hasUpload ?? this.hasUpload,
@@ -131,12 +122,12 @@ class ConnectionStateNotifier extends StateNotifier<ConnectionState> {
   DateTime? _lastRealityCheck;
 
   /// The OS tunnel is already up. Ignore a stale `disconnected` replay
-  /// from the OpenVPN engine while the UI catches up.
+  /// from the engine while the UI catches up.
   void adoptLiveTunnel({required bool holdEngine}) {
     _ignoreDisconnectUntil = DateTime.now().add(const Duration(seconds: 4));
     holdEngineEvents(holdEngine);
     if (!holdEngine) {
-      state = state.copyWith(protocol: TunnelProtocol.openVpn);
+      state = state.copyWith(protocol: TunnelProtocol.softEther);
     }
     setConnected();
   }
@@ -249,22 +240,10 @@ class ConnectionStateNotifier extends StateNotifier<ConnectionState> {
       return;
     }
 
-    // Event-driven: openvpn_dart pushes status transitions instead of the
-    // 1s polling the old openvpn_flutter wrapper used.
-    _statusSub = _vpnService.statusStream().listen(
-      _onStatusEvent,
-      onError: (e, s) {
-        debugPrint('[ConnectionStateNotifier] statusStream error: $e');
-        try {
-          FirebaseCrashlytics.instance.recordError(
-            e as Object,
-            s,
-            reason: 'vpn statusStream',
-            fatal: false,
-          );
-        } catch (_) {}
-      },
-    );
+    // Event-driven status from openvpn_dart is gone: SoftEther and REALITY
+    // report through their own channels (SoftEtherVpn.status poll and
+    // RealityEngine.statuses), which the liveness tick below reconciles.
+    _statusSub = null;
 
     // Poll cumulative traffic for the throughput gauge (engine reports totals only).
     // The same tick reconciles real tunnel liveness. A stale `connected` state
@@ -350,10 +329,7 @@ class ConnectionStateNotifier extends StateNotifier<ConnectionState> {
     }
     _lastEngineCheck = now;
     final engine = await _vpnService.getStatus();
-    final alive =
-        engine == vpn_status.ConnectionStatus.connected ||
-        engine == vpn_status.ConnectionStatus.connecting ||
-        engine == vpn_status.ConnectionStatus.disconnecting;
+    final alive = engine == ConnectionStatus.connected;
     if (alive) return 0;
     final next = misses + 1;
     if (next < 2) return next;
@@ -421,87 +397,6 @@ class ConnectionStateNotifier extends StateNotifier<ConnectionState> {
     _softEtherMisses = 0;
     _connectedAt = null;
     setDisconnected();
-  }
-
-  void _onStatusEvent(vpn_status.ConnectionStatus status) {
-    // While another engine owns the tunnel, its idle stream must not speak
-    // for the session.
-    if (_holdEngineEvents || _realityActive) return;
-    final ignoreUntil = _ignoreDisconnectUntil;
-    if (ignoreUntil != null &&
-        DateTime.now().isBefore(ignoreUntil) &&
-        (status == vpn_status.ConnectionStatus.disconnected ||
-            status == vpn_status.ConnectionStatus.unknown)) {
-      return;
-    }
-    // After rotation fails, keep the error screen. A stale NEVPN
-    // `.connecting` must not flip the orb back to "opening tunnel".
-    if (state.status == ConnectionStatus.error &&
-        status == vpn_status.ConnectionStatus.connecting) {
-      return;
-    }
-    debugPrint('[ConnectionStateNotifier] VPN status: ${status.name}');
-    try {
-      FirebaseCrashlytics.instance.log('vpn status ${status.name}');
-    } catch (_) {}
-
-    ConnectionStatus newStatus;
-    switch (status) {
-      case vpn_status.ConnectionStatus.connecting:
-        newStatus = ConnectionStatus.connecting;
-        break;
-      case vpn_status.ConnectionStatus.connected:
-        newStatus = ConnectionStatus.connected;
-        break;
-      case vpn_status.ConnectionStatus.disconnecting:
-        newStatus = ConnectionStatus.disconnecting;
-        break;
-      case vpn_status.ConnectionStatus.disconnected:
-      case vpn_status.ConnectionStatus.unknown:
-        // Surface a disconnected-after-error as an error only if we were erroring.
-        newStatus = state.status == ConnectionStatus.error
-            ? ConnectionStatus.error
-            : ConnectionStatus.disconnected;
-        break;
-    }
-
-    if (newStatus == ConnectionStatus.connected) {
-      _connectedAt = DateTime.now();
-      _engineMisses = 0;
-      _softEtherMisses = 0;
-      ScreenSecurity.enableScreenSecurity();
-    } else if (newStatus == ConnectionStatus.disconnected ||
-        newStatus == ConnectionStatus.error) {
-      _connectedAt = null;
-      _realityActive = false;
-      _realityMisses = 0;
-      _ref.read(connectedRelayProvider.notifier).state = null;
-      _ref.read(softEtherHostProvider.notifier).state = null;
-      ScreenSecurity.disableScreenSecurity();
-    }
-
-    final terminal =
-        newStatus == ConnectionStatus.disconnected ||
-        newStatus == ConnectionStatus.error;
-    if (newStatus != state.status ||
-        status != state.vpnStatus ||
-        (!_holdEngineEvents &&
-            newStatus == ConnectionStatus.connected &&
-            state.protocol != TunnelProtocol.openVpn) ||
-        (terminal && state.protocol != TunnelProtocol.none)) {
-      state = state.copyWith(
-        status: newStatus,
-        vpnStatus: status,
-        totalDownload: terminal ? 0 : null,
-        totalUpload: terminal ? 0 : null,
-        hasUpload: terminal ? false : null,
-        protocol: terminal
-            ? TunnelProtocol.none
-            : (!_holdEngineEvents && newStatus == ConnectionStatus.connected
-                  ? TunnelProtocol.openVpn
-                  : null),
-      );
-    }
   }
 
   Future<void> _saveState() async {
