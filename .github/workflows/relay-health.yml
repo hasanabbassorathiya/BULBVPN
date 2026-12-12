@@ -1,4 +1,4 @@
-name: Probe REALITY relays
+name: Probe relays
 
 # Measured, end-to-end health for the bundled community relays. Each run
 # starts Xray with the same VLESS+REALITY outbound the app builds and moves a
@@ -47,13 +47,19 @@ jobs:
           sudo install -m 0755 xray-core/xray /usr/local/bin/xray
           xray version | head -2
 
-      - name: Probe every bundled relay
+      - name: Probe every bundled REALITY relay
         run: python3 scripts/probe_reality.py
+
+      # The VPN Gate roster churns while the CSV row stays published. This
+      # performs the same TLS handshake the app dials, so the catalog can list
+      # answering relays first instead of timing out on dead volunteer hosts.
+      - name: Probe every bundled VPN Gate relay
+        run: python3 scripts/probe_vpngate.py
 
       - name: Publish measurements
         run: |
           set -euo pipefail
-          git add data/reality_health.json
+          git add data/reality_health.json data/vpngate_health.json
           if git diff --cached --quiet; then
             echo "Measurements unchanged."
             exit 0

@@ -23,6 +23,7 @@ import 'package:bulbvpn/modules/core/softether_vpn.dart';
 import 'package:bulbvpn/modules/core/data_plane_probe.dart';
 import 'package:bulbvpn/modules/core/network_identity.dart';
 import 'package:bulbvpn/modules/core/relay_memory.dart';
+import 'package:bulbvpn/modules/core/android_dial_policy.dart';
 import 'package:bulbvpn/modules/core/home_region.dart';
 import 'package:bulbvpn/modules/core/reality/reality_engine.dart';
 import 'package:bulbvpn/modules/core/reality/reality_health.dart';
@@ -30,6 +31,7 @@ import 'package:flutter_vless/flutter_vless.dart';
 import 'package:bulbvpn/modules/core/reality/reality_relay.dart';
 import 'package:bulbvpn/modules/core/reality/relay_vault.dart';
 import 'package:bulbvpn/modules/core/relay_reachability.dart';
+import 'package:bulbvpn/modules/core/vpngate_health.dart';
 import 'package:bulbvpn/modules/core/relay_port_agility.dart';
 import 'package:bulbvpn/modules/core/vpn_gate_candidates.dart';
 import 'package:bulbvpn/modules/core/vpn_session_store.dart';
@@ -176,6 +178,12 @@ class VpnController {
   /// Android connect means the engine declined the job rather than the pool
   /// being dead — different causes, so they must not share one log line.
   int _realityDialsAttempted = 0;
+
+  /// SoftEther dials in the running phase that ended by themselves, on a real
+  /// handshake failure. A dial that this app's own timer cut is not counted:
+  /// the engine was still working when the cap ended it, so scoring it as a
+  /// failure would shorten the next cap until no dial could ever finish.
+  int _softEtherHonestFailures = 0;
 
   /// Bounded automatic recovery after an unexpected tunnel drop. The first
   /// three attempts are fast; the rest slow down to five-minute probes so a
@@ -1598,17 +1606,27 @@ class VpnController {
       }
     }
 
-    // Android dials only REALITY/XHTTP: the carriers it serves black-hole the
-    // VPN-handshake engines, so a SoftEther fallback cannot connect there.
-    // Apple platforms dial REALITY first, with the native SoftEther tunnel as
-    // the backup before the connect fails.
+    // Android has two engines: VPN Gate (SoftEther) and REALITY/XHTTP. The
+    // order follows what this network last proved, so a censored carrier that
+    // throttles one protocol does not cost the user its whole budget. Apple
+    // dials REALITY first, with the native SoftEther tunnel as the backup.
     _attemptedDial = true;
     _connectStartedAt = DateTime.now();
     _publishTrace(clear: true);
     _startConnectBudget();
-    if (Platform.isIOS || Platform.isMacOS) {
-      // Try REALITY first on Apple platforms — it's the censorship-resistant
-      // engine that works when SoftEther is blocked by the carrier.
+    if (Platform.isMacOS) {
+      // The macOS REALITY engine rejects the loopback SOCKS inbound with
+      // INCOMPATIBLE_LOCAL_PROXY, and each of its ~12 retries burned seconds
+      // before the SoftEther fallback. The native packet tunnel is the proven
+      // macOS path, so dial SoftEther straight away and skip REALITY.
+      _log.addLog('[VpnController] macOS: skipping REALITY, dialling SoftEther');
+      if (await _tryAppleSoftEther(container, connectionNotifier)) {
+        return;
+      }
+      // SoftEther failed: fall through to the terminal error below.
+    } else if (Platform.isIOS) {
+      // Try REALITY first on iOS — it's the censorship-resistant engine that
+      // works when SoftEther is blocked by the carrier.
       if (await _tryReality(container, connectionNotifier)) {
         return;
       }
@@ -1619,43 +1637,113 @@ class VpnController {
       // Both engines failed: fall through to the terminal error below.
     }
     if (Platform.isAndroid) {
-      // Tear down any legacy SoftEther tunnel from an older build before the
-      // REALITY dial. Nothing on Android dials SoftEther anymore.
-      await SoftEtherVpn.disconnect();
-      if (_strictSelection) {
-        // The pick came from the VPN Gate list or an imported profile,
-        // and neither engine is dialled here. Saying so is the difference
-        // between "the app chose a country I did not ask for" and a bug.
-        _log.addLog(
-          '[VpnController] Selected server $_serverLabel is not a '
-          'REALITY/XHTTP relay; Android dials only that engine, so this '
-          'connect exits elsewhere',
-        );
+      // VPN Gate is the path that carried real bytes on Iranian carriers, so
+      // it goes first unless this network already proved it throttles it. The
+      // phase is bounded (2 dials / 38s) so a blocked network still leaves
+      // REALITY its handshake and data gate.
+      final network = await _networkForMemory();
+      final softEtherStreak = await RelayMemory.engineFailureStreak(
+        'softether',
+        network: network,
+      );
+      final realityStreak = await RelayMemory.engineFailureStreak(
+        'reality',
+        network: network,
+      );
+      final policy = AndroidDialPolicy.decide(
+        importedProfile: _serverConfig != null,
+        softEtherStreak: softEtherStreak,
+        realityStreak: realityStreak,
+        remaining: _budgetRemaining,
+      );
+      _log.addLog(
+        '[VpnController] Android dial order: '
+        '${policy.softEtherFirst ? 'SoftEther -> REALITY' : 'REALITY -> SoftEther'} '
+        '(softether streak=$softEtherStreak, reality streak=$realityStreak, '
+        'softether phase=${policy.softEtherPhase.inSeconds}s/'
+        '${policy.softEtherDials} dials, imported=${_serverConfig != null})',
+      );
+      // A stopped/queued press is a user action, not a failure.
+      if (_manualDisconnect || _connectQueued) return;
+      // One TUN only: a REALITY session from an earlier press must be gone
+      // before the native SoftEther service installs its own interface.
+      try {
+        await RealityEngine.instance.stop();
+      } catch (_) {}
+
+      if (policy.softEtherFirst) {
+        if (await _tryAppleSoftEther(
+          container,
+          connectionNotifier,
+          maxDials: policy.softEtherDials,
+          phaseBudget: policy.softEtherPhase,
+          dialTimeout: policy.softEtherDialTimeout,
+        )) {
+          return;
+        }
+        if (_manualDisconnect || _connectQueued) return;
+        await _recordSoftEtherPhaseOutcome(network);
+        // Drop the failed phase's TUN before the next engine installs its own.
+        try {
+          await SoftEtherVpn.disconnect(reason: 'fallback');
+        } catch (_) {}
+        if (_budgetRemaining <
+            RealityEngine.connectTimeout + RealityEngine.tunnelProbeTimeout) {
+          _log.addLog(
+            '[VpnController] SoftEther spent the budget; no time left for a '
+            'REALITY handshake and its data gate',
+          );
+          connectionNotifier.setError(
+            detail: "Couldn't connect on this network. Try again.",
+          );
+          _vibrationService.vibrateError();
+          return;
+        }
       }
+
       if (await _tryReality(container, connectionNotifier)) {
         return;
       }
-      // A stopped/queued press during the REALITY loop is a user action, not
-      // a failure; do not override it with an error state.
       if (_manualDisconnect || _connectQueued) return;
-      // REALITY/XHTTP is the only mechanism on Android. The carriers this
-      // app serves black-hole SoftEther, so a fallback would burn the whole
-      // connect budget on an engine that cannot complete a handshake and
-      // then report the same failure slower.
+
+      final fallback = AndroidDialPolicy.fallback(
+        importedProfile: _serverConfig != null,
+        softEtherStreak: softEtherStreak,
+        remaining: _budgetRemaining,
+      );
+      if (!policy.softEtherFirst && fallback.softEtherDials > 0) {
+        // REALITY ran first and failed; give VPN Gate the rest of the budget.
+        if (await _tryAppleSoftEther(
+          container,
+          connectionNotifier,
+          maxDials: fallback.softEtherDials,
+          phaseBudget: fallback.softEtherPhase,
+          dialTimeout: fallback.softEtherDialTimeout,
+        )) {
+          return;
+        }
+        if (_manualDisconnect || _connectQueued) return;
+        await _recordSoftEtherPhaseOutcome(network);
+        try {
+          await SoftEtherVpn.disconnect(reason: 'cleanup');
+        } catch (_) {}
+      }
+
       _log.addLog(
         _realityDialsAttempted == 0
-            ? '[VpnController] No tunnel on Android: REALITY/XHTTP dialled '
-                  'nothing (its own refusal is logged above)'
-            : '[VpnController] No tunnel on Android: REALITY/XHTTP dialled '
-                  '$_realityDialsAttempted candidates and none moved data',
+            ? '[VpnController] No tunnel on Android: SoftEther and '
+                  'REALITY/XHTTP dialled nothing'
+            : '[VpnController] No tunnel on Android: SoftEther plus '
+                  '$_realityDialsAttempted REALITY/XHTTP candidates; none '
+                  'moved data',
       );
       try {
         await _analyticsService.logVpnFailed(
           ip: _realityDialsAttempted == 0
-              ? 'reality_not_attempted'
-              : 'reality_exhausted',
+              ? 'softether_only'
+              : 'softether_and_reality_exhausted',
           ping: _realityDialsAttempted,
-          rawStage: 'reality_only',
+          rawStage: 'softether_then_reality',
           serverLabel: _serverLabel,
         );
       } catch (_) {}
@@ -1757,6 +1845,9 @@ class VpnController {
     if (container.read(connectionStateProvider).status ==
         ConnectionStatus.analyzing) {
       connectionNotifier.setConnected();
+      _log.addLog(
+        '[VpnController] Connected in ${_connectElapsedSeconds()}s via $engine',
+      );
     }
     _publishTrace(clear: true);
     final dial = container.read(connectedRelayProvider)?.dial ?? '';
@@ -2041,10 +2132,16 @@ class VpnController {
       );
     }
     if (pool.isEmpty) return const [];
-    // The merge of bundled + published lists can exceed one useful sweep.
-    // CSV ping is measured against the relay itself, so it is the best
-    // ordering hint available before the first TLS handshake.
+    // The merge of bundled + published lists can exceed one useful sweep, and
+    // a volunteer host that stopped answering still holds its CSV row. The
+    // published handshake health decides first, so the sweep stops spending
+    // four-second timeouts on relays measured dead; CSV ping only orders the
+    // relays that are left.
+    final health = await VpnGateHealthStore.load();
     pool.sort((a, b) {
+      final ha = health?.scoreFor(a.dial) ?? 0;
+      final hb = health?.scoreFor(b.dial) ?? 0;
+      if (ha != hb) return ha.compareTo(hb);
       if (a.pingMs <= 0 && b.pingMs > 0) return 1;
       if (b.pingMs <= 0 && a.pingMs > 0) return -1;
       return a.pingMs.compareTo(b.pingMs);
@@ -2181,6 +2278,23 @@ class VpnController {
     }
   }
 
+  /// Scores a completed SoftEther phase for the per-network dial policy.
+  ///
+  /// Only a phase that lost at least one dial to its own handshake is scored
+  /// as an engine failure. When the phase ended because this app's timer cut
+  /// the dial, the network has not shown that SoftEther is blocked, and
+  /// counting it would shrink the next cap until no dial could ever finish.
+  Future<void> _recordSoftEtherPhaseOutcome(String network) async {
+    if (_softEtherHonestFailures == 0) {
+      _log.addLog(
+        '[VpnController] SoftEther phase ended on our timer, not on a failed '
+        'handshake; the engine streak stays as it was',
+      );
+      return;
+    }
+    await RelayMemory.recordEngineOutcome('softether', false, network: network);
+  }
+
   /// Proves the freshly connected session actually carries data.
   ///
   /// Both engines report CONNECTED as soon as their handshake is up. A relay
@@ -2256,6 +2370,9 @@ class VpnController {
         bytesPerSecond: bps,
         network: network,
       );
+      // A working session clears this engine's failure streak, so the next
+      // press on this network keeps the engine that just worked first.
+      await RelayMemory.recordEngineOutcome(engine, true, network: network);
       _container?.read(dataProofProvider.notifier).state = DataProofState(
         at: DateTime.now(),
         engine: engine,
@@ -2384,24 +2501,42 @@ class VpnController {
     return done.future;
   }
 
-  /// SoftEther inside the Apple packet tunnel, dialled natively over the
-  /// method channel. No config file is materialized for this path.
+  /// SoftEther dialled natively over the method channel — the Android
+  /// VpnService on phones, the packet tunnel on Apple. No config file is
+  /// materialized for this path.
   ///
   /// Same two-phase shape as Android: proved relays are dialled first and
-  /// probing only runs once those dials fail.
+  /// probing only runs once those dials fail. [maxDials] and [phaseBudget]
+  /// bound the phase when another engine must still get a turn (Android).
   Future<bool> _tryAppleSoftEther(
     ProviderContainer container,
-    ConnectionStateNotifier connectionNotifier,
-  ) async {
+    ConnectionStateNotifier connectionNotifier, {
+    int maxDials = 3,
+    Duration? phaseBudget,
+    Duration? dialTimeout,
+  }) async {
     final generation = _rotationGeneration;
+    _softEtherHonestFailures = 0;
+    // The phase clock starts before the probe: a slow TLS sweep is dead time
+    // for the user too, so it counts against the phase the policy set.
+    final watch = Stopwatch()..start();
+    bool exhausted() =>
+        phaseBudget != null && watch.elapsed >= phaseBudget;
     final targets = await _softEtherTargets(container);
     if (targets.isEmpty || generation != _rotationGeneration) return false;
+    if (exhausted()) {
+      _log.addLog(
+        '[VpnController] SoftEther phase spent its '
+        '${phaseBudget?.inSeconds}s before the probe finished',
+      );
+      return false;
+    }
 
     final tried = <String>{};
     Future<bool> dialPhase(List<RelayTarget> candidates) async {
       final fresh = <RelayTarget>[];
       for (final target in candidates) {
-        if (fresh.length >= 3) break;
+        if (fresh.length >= maxDials) break;
         if (!tried.add(relayReachabilityKey(target.dial, target.port))) {
           continue;
         }
@@ -2413,6 +2548,10 @@ class VpnController {
         container,
         connectionNotifier,
         generation,
+        maxDials: maxDials,
+        phaseBudget: phaseBudget,
+        dialTimeout: dialTimeout,
+        phaseWatch: watch,
       );
     }
 
@@ -2448,12 +2587,35 @@ class VpnController {
     List<RelayTarget> targets,
     ProviderContainer container,
     ConnectionStateNotifier connectionNotifier,
-    int generation,
-  ) async {
-    final traceTotal = targets.length < 3 ? targets.length : 3;
+    int generation, {
+    int maxDials = 3,
+    Duration? phaseBudget,
+    Duration? dialTimeout,
+    Stopwatch? phaseWatch,
+  }) async {
+    final traceTotal = targets.length < maxDials ? targets.length : maxDials;
+    final watch = phaseWatch ?? (Stopwatch()..start());
     var dial = 0;
-    for (final target in targets.take(3)) {
+    for (final target in targets.take(maxDials)) {
       if (generation != _rotationGeneration) return false;
+      if (phaseBudget != null && watch.elapsed >= phaseBudget) {
+        _log.addLog(
+          '[VpnController] SoftEther phase cap '
+          '${phaseBudget.inSeconds}s reached; leaving the rest of the '
+          'budget to the other engine',
+        );
+        return false;
+      }
+      // A single stalled handshake must not outlive the phase. Take the
+      // smaller of what the phase has left and the per-dial ceiling.
+      Duration? cap;
+      if (phaseBudget != null) {
+        cap = phaseBudget - watch.elapsed;
+      }
+      if (dialTimeout != null && (cap == null || dialTimeout < cap)) {
+        cap = dialTimeout;
+      }
+      if (cap != null && cap <= Duration.zero) return false;
       if (_manualDisconnect) {
         try {
           await _vpnService.disconnect();
@@ -2471,15 +2633,34 @@ class VpnController {
       );
       unawaited(_analyticsService.logVpnConnectAttempt('softether'));
       _log.addLog(
-        '[VpnController] Apple SoftEther ${target.dial} (${target.countryCode})',
+        '[VpnController] SoftEther ${target.dial} (${target.countryCode})',
       );
-      // Native tunnel: the platform channel owns dialing and the 40s
-      // handshake timeout. No userspace OpenVPN engine is involved.
-      final result = await SoftEtherVpn.connect(
+      // Native tunnel: the platform channel owns dialing. The 40s channel
+      // timeout is the ceiling, but the phase cap wins when it is shorter so
+      // the fallback engine still gets its reserved window.
+      final connectFuture = SoftEtherVpn.connect(
         dial: target.dial,
         sni: target.sni,
         port: target.port,
       );
+      final dialCap = cap;
+      final dialCapSeconds = dialCap?.inSeconds ?? 0;
+      final result = dialCap == null
+          ? await connectFuture
+          : await connectFuture.timeout(
+              dialCap,
+              onTimeout: () {
+                _log.addLog(
+                  '[VpnController] SoftEther dial ${target.dial} hit the '
+                  '${dialCapSeconds}s cap; handing the budget to the next '
+                  'engine',
+                );
+                // Stop the native handshake so it cannot install a TUN
+                // underneath the engine that starts next.
+                unawaited(SoftEtherVpn.disconnect(reason: 'fallback'));
+                return (ok: false, detail: 'phase cap');
+              },
+            );
       // Engine missing on this platform (e.g. no native tunnel outside
       // Android/iOS targets): fail fast without scoring the relays, which
       // were never actually dialled.
@@ -2518,8 +2699,18 @@ class VpnController {
         );
         return true;
       }
+      if (result.detail == 'phase cap') {
+        // Our timer ended this dial, not the network. Neither the relay nor
+        // the engine earned a failure for it.
+        _log.addLog(
+          '[VpnController] SoftEther ${target.dial} was cut by the phase cap; '
+          'not scoring the relay or the engine',
+        );
+        return false;
+      }
+      _softEtherHonestFailures++;
       _log.addLog(
-        '[VpnController] Apple SoftEther failed ${target.dial}: ${result.detail}',
+        '[VpnController] SoftEther failed ${target.dial}: ${result.detail}',
       );
       await _recordSoftEtherFailure(target);
     }
@@ -2712,7 +2903,9 @@ class VpnController {
     // The user's own servers go next, ahead of anything remembered: an imported
     // address is the one the user chose to trust, and a community relay that
     // happened to be faster last week is not a reason to route around it.
-    for (final relay in vault) push(relay);
+    for (final relay in vault) {
+      push(relay);
+    }
     if (anchor != null) {
       push(findBy((relay) => relay.host == anchor.dial));
     }

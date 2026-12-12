@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "generated_at": "2026-12-12T10:36:03.161379+00:00",
+  "generated_at": "2026-12-12T23:49:40.840757+00:00",
   "catalog_generated_at": "2026-11-13T12:29:14.089533+00:00",
   "healthy": 4,
   "total": 28,
@@ -9,196 +9,196 @@
       "id": "vc-bab76dbb99",
       "ok": false,
       "bytes": 0,
-      "ms": 450,
-      "error": "curl: (35) TLS connect error: error:0A000126:SSL routines::unexpected eof while reading"
+      "ms": 601,
+      "error": "curl: (35) LibreSSL SSL_connect: SSL_ERROR_SYSCALL in connection to speed.cloudflare.com:443"
     },
     {
       "id": "vc-56ab6c6bf7",
       "ok": false,
       "bytes": 0,
-      "ms": 465,
-      "error": "curl: (35) TLS connect error: error:0A000126:SSL routines::unexpected eof while reading"
+      "ms": 554,
+      "error": "curl: (35) LibreSSL SSL_connect: SSL_ERROR_SYSCALL in connection to speed.cloudflare.com:443"
     },
     {
       "id": "vc-dff45992e2",
       "ok": false,
       "bytes": 0,
-      "ms": 12009,
-      "error": "curl: (28) Connection timed out after 12002 milliseconds"
+      "ms": 12018,
+      "error": "curl: (28) Connection timed out after 12004 milliseconds"
     },
     {
       "id": "vc-9f3bc48fa9",
       "ok": false,
       "bytes": 0,
-      "ms": 12009,
-      "error": "curl: (28) Connection timed out after 12002 milliseconds"
+      "ms": 12022,
+      "error": "curl: (28) Connection timed out after 12006 milliseconds"
     },
     {
       "id": "vc-fdecf8ac7f",
       "ok": false,
       "bytes": 0,
-      "ms": 12010,
-      "error": "curl: (28) Connection timed out after 12002 milliseconds"
+      "ms": 12020,
+      "error": "curl: (28) Connection timed out after 12004 milliseconds"
     },
     {
       "id": "vc-7534d4399c",
       "ok": false,
       "bytes": 0,
-      "ms": 580,
-      "error": "curl: (35) TLS connect error: error:0A000126:SSL routines::unexpected eof while reading"
+      "ms": 1666,
+      "error": "curl: (35) LibreSSL SSL_connect: SSL_ERROR_SYSCALL in connection to speed.cloudflare.com:443"
     },
     {
       "id": "vc-90662b0f9a",
       "ok": false,
       "bytes": 0,
-      "ms": 460,
-      "error": "curl: (35) TLS connect error: error:0A000126:SSL routines::unexpected eof while reading"
+      "ms": 544,
+      "error": "curl: (35) LibreSSL SSL_connect: SSL_ERROR_SYSCALL in connection to speed.cloudflare.com:443"
     },
     {
       "id": "vc-47f0e342ae",
       "ok": true,
       "bytes": 65536,
-      "ms": 8989,
+      "ms": 1223,
       "error": ""
     },
     {
       "id": "vc-48f4ddcce2",
       "ok": false,
       "bytes": 0,
-      "ms": 4093,
+      "ms": 5922,
       "error": "curl: (35) Recv failure: Connection reset by peer"
     },
     {
       "id": "vc-39a5333a1c",
       "ok": false,
       "bytes": 0,
-      "ms": 12008,
-      "error": "curl: (28) Connection timed out after 12001 milliseconds"
+      "ms": 12027,
+      "error": "curl: (28) Connection timed out after 12003 milliseconds"
     },
     {
       "id": "vc-76e4dc873f",
       "ok": false,
       "bytes": 0,
-      "ms": 3722,
+      "ms": 3942,
       "error": "curl: (35) Recv failure: Connection reset by peer"
     },
     {
       "id": "vc-e916e40c72",
       "ok": false,
       "bytes": 0,
-      "ms": 12010,
-      "error": "curl: (28) Connection timed out after 12002 milliseconds"
+      "ms": 12025,
+      "error": "curl: (28) Connection timed out after 12005 milliseconds"
     },
     {
       "id": "vc-14f9d87ba5",
       "ok": false,
       "bytes": 0,
-      "ms": 3647,
+      "ms": 3729,
       "error": "curl: (35) Recv failure: Connection reset by peer"
     },
     {
       "id": "vc-6867f6eb3c",
       "ok": true,
       "bytes": 65536,
-      "ms": 5017,
+      "ms": 5088,
       "error": ""
     },
     {
       "id": "vc-67c2d00854",
       "ok": false,
       "bytes": 0,
-      "ms": 3741,
+      "ms": 3701,
       "error": "curl: (35) Recv failure: Connection reset by peer"
     },
     {
       "id": "vc-c6cbedde74",
       "ok": false,
       "bytes": 0,
-      "ms": 2301,
+      "ms": 2212,
       "error": "curl: (35) Recv failure: Connection reset by peer"
     },
     {
       "id": "vc-877b51a928",
       "ok": true,
       "bytes": 65536,
-      "ms": 982,
+      "ms": 938,
       "error": ""
     },
     {
       "id": "vc-0e481fb3b7",
       "ok": false,
       "bytes": 0,
-      "ms": 12009,
-      "error": "curl: (28) Connection timed out after 12002 milliseconds"
+      "ms": 12021,
+      "error": "curl: (28) Connection timed out after 12004 milliseconds"
     },
     {
       "id": "vc-1d2f4c7dd6",
       "ok": false,
       "bytes": 0,
-      "ms": 12009,
-      "error": "curl: (28) Connection timed out after 12002 milliseconds"
+      "ms": 12021,
+      "error": "curl: (28) Connection timed out after 12004 milliseconds"
     },
     {
       "id": "vc-5939270853",
       "ok": true,
       "bytes": 65536,
-      "ms": 1074,
+      "ms": 1022,
       "error": ""
     },
     {
       "id": "vc-377a1476fb",
       "ok": false,
       "bytes": 0,
-      "ms": 12009,
-      "error": "curl: (28) Connection timed out after 12002 milliseconds"
+      "ms": 12025,
+      "error": "curl: (28) Connection timed out after 12004 milliseconds"
     },
     {
       "id": "vc-1918ae6ebf",
       "ok": false,
       "bytes": 0,
-      "ms": 720,
-      "error": "curl: (35) TLS connect error: error:0A000126:SSL routines::unexpected eof while reading"
+      "ms": 700,
+      "error": "curl: (35) LibreSSL SSL_connect: SSL_ERROR_SYSCALL in connection to speed.cloudflare.com:443"
     },
     {
       "id": "vc-0039ccf526",
       "ok": false,
       "bytes": 0,
-      "ms": 12010,
-      "error": "curl: (28) Connection timed out after 12002 milliseconds"
+      "ms": 12026,
+      "error": "curl: (28) Connection timed out after 12005 milliseconds"
     },
     {
       "id": "vc-e210dfc3b6",
       "ok": false,
       "bytes": 0,
-      "ms": 12009,
-      "error": "curl: (28) Connection timed out after 12002 milliseconds"
+      "ms": 12025,
+      "error": "curl: (28) Connection timed out after 12006 milliseconds"
     },
     {
       "id": "vc-c9d1e9a987",
       "ok": false,
-      "bytes": 40218,
-      "ms": 12008,
-      "error": "curl: (28) Operation timed out after 12001 milliseconds with 40218 out of 65536 bytes received"
+      "bytes": 30052,
+      "ms": 12021,
+      "error": "curl: (28) Operation timed out after 12001 milliseconds with 30052 out of 65536 bytes received"
     },
     {
       "id": "vc-1694277fd5",
       "ok": false,
-      "bytes": 4107,
-      "ms": 12008,
-      "error": "curl: (28) Operation timed out after 12001 milliseconds with 4107 out of 65536 bytes received"
+      "bytes": 27314,
+      "ms": 12022,
+      "error": "curl: (28) Operation timed out after 12002 milliseconds with 27314 out of 65536 bytes received"
     },
     {
       "id": "vc-8625bea1ac",
       "ok": false,
       "bytes": 0,
-      "ms": 5373,
+      "ms": 6611,
       "error": "curl: (35) Recv failure: Connection reset by peer"
     },
     {
       "id": "vc-51e2971da5",
       "ok": false,
       "bytes": 0,
-      "ms": 5804,
+      "ms": 6051,
       "error": "curl: (35) Recv failure: Connection reset by peer"
     }
   ]

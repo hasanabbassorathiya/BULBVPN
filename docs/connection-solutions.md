@@ -932,6 +932,16 @@ tunnel at an attacker. The app verifies schema and a 18 h freshness window,
 ignores unknown ids, caches the last good copy, and bundles a seed file for a
 fresh install. Local proof always outranks a datacenter measurement.
 
+The VPN Gate pool is measured the same way. `scripts/probe_vpngate.py` opens
+the TLS handshake the SoftEther dial needs — with the relay's `.opengw.net`
+name as SNI, on 443 and then 992/1194 — and writes `data/vpngate_health.json`,
+keyed by address. The catalog orders by that file: answering relays first,
+then relays nobody has measured, then relays measured dead. A dead verdict
+stays useful past the freshness window; a live one stops counting after it,
+because a volunteer host can vanish while its CSV row remains. Measured on
+2026-12-12 against the bundled roster: 22 of 106 relays answered, so four out
+of five rows used to cost a full probe timeout before the phone moved on.
+
 **5. Exit IP.** The three trace hosts are queried in parallel with a 4 s
 timeout each, instead of up to three serial 6 s waits.
 

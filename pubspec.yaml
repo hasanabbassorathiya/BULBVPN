@@ -1,7 +1,7 @@
 name: bulbvpn
 description: "A new Vpn app."
 publish_to: 'none'
-version: 1.2.0+22
+version: 1.2.1+23
 
 environment:
   sdk: ^3.10.0
@@ -83,6 +83,7 @@ flutter:
     - assets/flags/
     - assets/relays/
     - data/vpngate.json
+    - data/vpngate_health.json
     - data/reality_health.json
     - .env
 
