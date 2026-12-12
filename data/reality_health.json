@@ -1,205 +1,205 @@
 {
   "schema": 1,
-  "generated_at": "2026-11-13T12:29:14.089533+00:00",
+  "generated_at": "2026-12-12T10:36:03.161379+00:00",
   "catalog_generated_at": "2026-11-13T12:29:14.089533+00:00",
-  "healthy": 28,
+  "healthy": 4,
   "total": 28,
   "probes": [
     {
       "id": "vc-bab76dbb99",
-      "ok": true,
-      "bytes": 65536,
-      "ms": 573,
-      "error": ""
+      "ok": false,
+      "bytes": 0,
+      "ms": 450,
+      "error": "curl: (35) TLS connect error: error:0A000126:SSL routines::unexpected eof while reading"
     },
     {
       "id": "vc-56ab6c6bf7",
-      "ok": true,
-      "bytes": 65536,
-      "ms": 652,
-      "error": ""
+      "ok": false,
+      "bytes": 0,
+      "ms": 465,
+      "error": "curl: (35) TLS connect error: error:0A000126:SSL routines::unexpected eof while reading"
     },
     {
       "id": "vc-dff45992e2",
-      "ok": true,
-      "bytes": 65536,
-      "ms": 659,
-      "error": ""
+      "ok": false,
+      "bytes": 0,
+      "ms": 12009,
+      "error": "curl: (28) Connection timed out after 12002 milliseconds"
     },
     {
       "id": "vc-9f3bc48fa9",
-      "ok": true,
-      "bytes": 65536,
-      "ms": 659,
-      "error": ""
+      "ok": false,
+      "bytes": 0,
+      "ms": 12009,
+      "error": "curl: (28) Connection timed out after 12002 milliseconds"
     },
     {
       "id": "vc-fdecf8ac7f",
-      "ok": true,
-      "bytes": 65536,
-      "ms": 687,
-      "error": ""
+      "ok": false,
+      "bytes": 0,
+      "ms": 12010,
+      "error": "curl: (28) Connection timed out after 12002 milliseconds"
     },
     {
       "id": "vc-7534d4399c",
-      "ok": true,
-      "bytes": 65536,
-      "ms": 698,
-      "error": ""
+      "ok": false,
+      "bytes": 0,
+      "ms": 580,
+      "error": "curl: (35) TLS connect error: error:0A000126:SSL routines::unexpected eof while reading"
     },
     {
       "id": "vc-90662b0f9a",
-      "ok": true,
-      "bytes": 65536,
-      "ms": 702,
-      "error": ""
+      "ok": false,
+      "bytes": 0,
+      "ms": 460,
+      "error": "curl: (35) TLS connect error: error:0A000126:SSL routines::unexpected eof while reading"
     },
     {
       "id": "vc-47f0e342ae",
       "ok": true,
       "bytes": 65536,
-      "ms": 708,
+      "ms": 8989,
       "error": ""
     },
     {
       "id": "vc-48f4ddcce2",
-      "ok": true,
-      "bytes": 65536,
-      "ms": 733,
-      "error": ""
+      "ok": false,
+      "bytes": 0,
+      "ms": 4093,
+      "error": "curl: (35) Recv failure: Connection reset by peer"
     },
     {
       "id": "vc-39a5333a1c",
-      "ok": true,
-      "bytes": 65536,
-      "ms": 739,
-      "error": ""
+      "ok": false,
+      "bytes": 0,
+      "ms": 12008,
+      "error": "curl: (28) Connection timed out after 12001 milliseconds"
     },
     {
       "id": "vc-76e4dc873f",
-      "ok": true,
-      "bytes": 65536,
-      "ms": 757,
-      "error": ""
+      "ok": false,
+      "bytes": 0,
+      "ms": 3722,
+      "error": "curl: (35) Recv failure: Connection reset by peer"
     },
     {
       "id": "vc-e916e40c72",
-      "ok": true,
-      "bytes": 65536,
-      "ms": 762,
-      "error": ""
+      "ok": false,
+      "bytes": 0,
+      "ms": 12010,
+      "error": "curl: (28) Connection timed out after 12002 milliseconds"
     },
     {
       "id": "vc-14f9d87ba5",
-      "ok": true,
-      "bytes": 65536,
-      "ms": 765,
-      "error": ""
+      "ok": false,
+      "bytes": 0,
+      "ms": 3647,
+      "error": "curl: (35) Recv failure: Connection reset by peer"
     },
     {
       "id": "vc-6867f6eb3c",
       "ok": true,
       "bytes": 65536,
-      "ms": 768,
+      "ms": 5017,
       "error": ""
     },
     {
       "id": "vc-67c2d00854",
-      "ok": true,
-      "bytes": 65536,
-      "ms": 773,
-      "error": ""
+      "ok": false,
+      "bytes": 0,
+      "ms": 3741,
+      "error": "curl: (35) Recv failure: Connection reset by peer"
     },
     {
       "id": "vc-c6cbedde74",
-      "ok": true,
-      "bytes": 65536,
-      "ms": 787,
-      "error": ""
+      "ok": false,
+      "bytes": 0,
+      "ms": 2301,
+      "error": "curl: (35) Recv failure: Connection reset by peer"
     },
     {
       "id": "vc-877b51a928",
       "ok": true,
       "bytes": 65536,
-      "ms": 853,
+      "ms": 982,
       "error": ""
     },
     {
       "id": "vc-0e481fb3b7",
-      "ok": true,
-      "bytes": 65536,
-      "ms": 1121,
-      "error": ""
+      "ok": false,
+      "bytes": 0,
+      "ms": 12009,
+      "error": "curl: (28) Connection timed out after 12002 milliseconds"
     },
     {
       "id": "vc-1d2f4c7dd6",
-      "ok": true,
-      "bytes": 65536,
-      "ms": 1205,
-      "error": ""
+      "ok": false,
+      "bytes": 0,
+      "ms": 12009,
+      "error": "curl: (28) Connection timed out after 12002 milliseconds"
     },
     {
       "id": "vc-5939270853",
       "ok": true,
       "bytes": 65536,
-      "ms": 1208,
+      "ms": 1074,
       "error": ""
     },
     {
       "id": "vc-377a1476fb",
-      "ok": true,
-      "bytes": 65536,
-      "ms": 751,
-      "error": ""
+      "ok": false,
+      "bytes": 0,
+      "ms": 12009,
+      "error": "curl: (28) Connection timed out after 12002 milliseconds"
     },
     {
       "id": "vc-1918ae6ebf",
-      "ok": true,
-      "bytes": 65536,
-      "ms": 956,
-      "error": ""
+      "ok": false,
+      "bytes": 0,
+      "ms": 720,
+      "error": "curl: (35) TLS connect error: error:0A000126:SSL routines::unexpected eof while reading"
     },
     {
       "id": "vc-0039ccf526",
-      "ok": true,
-      "bytes": 65536,
-      "ms": 969,
-      "error": ""
+      "ok": false,
+      "bytes": 0,
+      "ms": 12010,
+      "error": "curl: (28) Connection timed out after 12002 milliseconds"
     },
     {
       "id": "vc-e210dfc3b6",
-      "ok": true,
-      "bytes": 65536,
-      "ms": 1040,
-      "error": ""
+      "ok": false,
+      "bytes": 0,
+      "ms": 12009,
+      "error": "curl: (28) Connection timed out after 12002 milliseconds"
     },
     {
       "id": "vc-c9d1e9a987",
-      "ok": true,
-      "bytes": 65536,
-      "ms": 4981,
-      "error": ""
+      "ok": false,
+      "bytes": 40218,
+      "ms": 12008,
+      "error": "curl: (28) Operation timed out after 12001 milliseconds with 40218 out of 65536 bytes received"
     },
     {
       "id": "vc-1694277fd5",
-      "ok": true,
-      "bytes": 65536,
-      "ms": 6953,
-      "error": ""
+      "ok": false,
+      "bytes": 4107,
+      "ms": 12008,
+      "error": "curl: (28) Operation timed out after 12001 milliseconds with 4107 out of 65536 bytes received"
     },
     {
       "id": "vc-8625bea1ac",
-      "ok": true,
-      "bytes": 65536,
-      "ms": 7622,
-      "error": ""
+      "ok": false,
+      "bytes": 0,
+      "ms": 5373,
+      "error": "curl: (35) Recv failure: Connection reset by peer"
     },
     {
       "id": "vc-51e2971da5",
-      "ok": true,
-      "bytes": 65536,
-      "ms": 7693,
-      "error": ""
+      "ok": false,
+      "bytes": 0,
+      "ms": 5804,
+      "error": "curl: (35) Recv failure: Connection reset by peer"
     }
   ]
 }
