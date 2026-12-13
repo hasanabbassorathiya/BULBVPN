@@ -145,6 +145,20 @@ class SimpleConnectScreen extends StatelessWidget {
                           size: 10.5,
                         ),
                       ),
+                      if (state.phase == AirPhase.failed) ...[
+                        const SizedBox(height: 12),
+                        TextButton(
+                          onPressed: onConnect,
+                          child: Text(
+                            'Try again',
+                            style: AppTextStyles.body(
+                              color: s.accent,
+                              size: 14,
+                              weight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
                       const SizedBox(height: 20),
                       _LocationCard(
                         label: state.relayLabel,
