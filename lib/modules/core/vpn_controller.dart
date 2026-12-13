@@ -27,6 +27,7 @@ import 'package:bulbvpn/modules/core/android_dial_policy.dart';
 import 'package:bulbvpn/modules/core/home_region.dart';
 import 'package:bulbvpn/modules/core/reality/reality_engine.dart';
 import 'package:bulbvpn/modules/core/reality/reality_health.dart';
+import 'package:bulbvpn/modules/core/reality/reality_selection.dart';
 import 'package:flutter_vless/flutter_vless.dart';
 import 'package:bulbvpn/modules/core/reality/reality_relay.dart';
 import 'package:bulbvpn/modules/core/reality/relay_vault.dart';
@@ -2886,72 +2887,16 @@ class VpnController {
     final shapeFuture = RelayMemory.recallHandshakeShape(network: network);
     final anchor = await anchorFuture;
     final proven = await provenFuture;
-    final head = <RealityRelay>[];
-    final headHosts = <String>{};
-    void push(RealityRelay? relay) {
-      if (relay != null && headHosts.add(relay.host)) head.add(relay);
-    }
-
-    RealityRelay? findBy(bool Function(RealityRelay relay) test) {
-      for (final relay in catalog) {
-        if (test(relay)) return relay;
-      }
-      return null;
-    }
-
-    push(findBy((relay) => relay.id == picked));
-    // The user's own servers go next, ahead of anything remembered: an imported
-    // address is the one the user chose to trust, and a community relay that
-    // happened to be faster last week is not a reason to route around it.
-    for (final relay in vault) {
-      push(relay);
-    }
-    if (anchor != null) {
-      push(findBy((relay) => relay.host == anchor.dial));
-    }
-    for (final relay in catalog) {
-      if (proven.contains(relay.host)) push(relay);
-    }
-    // Measured end-to-end health from the scheduled GitHub Action. It orders
-    // relays this phone has never tried; a relay that failed here recently
-    // still sinks because the local failure penalty is larger.
     final health = await healthFuture;
-    final extraScore = <String, double>{};
-    if (health != null) {
-      for (final relay in catalog) {
-        if (headHosts.contains(relay.host)) continue;
-        final score = health.scoreFor(relay.id);
-        if (score != null) extraScore[relay.host] = score;
-      }
-    }
-    final tail = await RelayMemory.orderByHistory(
-      [
-        for (final relay in catalog)
-          if (!headHosts.contains(relay.host)) relay.toTarget(),
-      ],
-      network: network,
+    final queue = await realityDialQueue(
+      catalog: catalog,
+      vault: vault,
+      selectedId: picked,
+      anchor: anchor,
       proven: proven,
-      extraScore: extraScore,
+      health: health,
+      network: network,
     );
-    final byDial = {for (final relay in catalog) relay.host: relay};
-    // Relays this phone has no history with are tried on their port first.
-    // A site's TLS certificate served from a port other than 443 is the
-    // cheapest mass-sweep there is — one search on a mapping engine for
-    // Apple/Cloudflare/Google certificates off-port returns tens of thousands
-    // of hosts, and net4people #254 reports the borrowed-SNI nodes behind them
-    // getting cut at the first handshake. 443 is also the only port a carrier
-    // can quietly throttle without also breaking ordinary web browsing. The
-    // split is a partition rather than a sort so the measured health order
-    // inside each group survives.
-    final tailRelays = tail
-        .map((t) => byDial[t.dial])
-        .whereType<RealityRelay>()
-        .toList();
-    final queue = <RealityRelay>[
-      ...head,
-      ...tailRelays.where((relay) => relay.port == 443),
-      ...tailRelays.where((relay) => relay.port != 443),
-    ];
     if (queue.isEmpty || generation != _rotationGeneration) return false;
 
     // A hello that already moved bytes on this cell tower is measured

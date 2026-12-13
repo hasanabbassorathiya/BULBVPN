@@ -942,6 +942,21 @@ because a volunteer host can vanish while its CSV row remains. Measured on
 2026-12-12 against the bundled roster: 22 of 106 relays answered, so four out
 of five rows used to cost a full probe timeout before the phone moved on.
 
+The probe proves a relay answers. A second check proves a session carries
+traffic: `tool/live/reality_session_live_test.dart` takes the production
+queue from `realityDialQueue`, the production dial plan, and the production
+outbound JSON, starts Xray-core with that JSON, and fetches `https://ipwho.is/`
+through it. It asserts the reported address differs from this machine's own,
+that the reported country is the relay's, and that the request completes. It
+runs three sessions back to back and fails if a relay the health file marks
+first in the catalog is dialled before a measured-alive one, or if a forced
+dial to a measured-dead relay takes longer than 20 s. Measured locally on
+2026-12-13: host 192.228.119.22, three sessions through `vc-877b51a928`
+(DE) exiting 152.53.239.182, connect-to-first-byte 669–1472 ms, and a forced
+dial to `vc-bab76dbb99` failing in 649–1754 ms. The scheduled workflow runs the
+same test after each probe. It does not cover the Android VpnService or the
+Apple packet tunnel, which need a device, or the SoftEther engine.
+
 **5. Exit IP.** The three trace hosts are queried in parallel with a 4 s
 timeout each, instead of up to three serial 6 s waits.
 

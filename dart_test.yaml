@@ -1,0 +1,8 @@
+# Tags that select the network tests apart from the offline suite.
+#
+# `flutter test` never scans `tool/`, so the live session test runs only when a
+# command names it: `flutter test tool/live`. The CI job that runs it needs
+# network access and an Xray-core binary.
+tags:
+  live:
+    timeout: 3x
