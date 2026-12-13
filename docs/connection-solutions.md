@@ -1713,3 +1713,74 @@ that a phone no longer orders its first attempts by a five-day-old assurance.
 - `test/reality_catalog_test.dart` (ladder names pinned against Xray's
   fingerprint table, dial-plan order, remembered shape, link passthrough)
 - `docs/connection-solutions.md` (this log)
+
+---
+
+## Server supply and speed ranking (2026-12-13)
+
+**Problem.** The bundled VPN Gate list held 106 rows pulled from five API
+samples, and the app ranked relays by the CSV score. That score is published by
+the volunteer, not measured, so a fast-looking row could be a host that no
+longer answered. The first dial window spent its budget on those rows.
+
+**What changed.**
+
+- `scripts/fetch_vpngate.py` takes up to 12 samples (`--samples`) and stops at
+  400 rows (`--max-rows`). The public endpoint returns one cached sample of
+  about 95-100 hosts, so this alone cannot grow the list; the value is a wider
+  union when the endpoint rotates.
+- The same script keeps the relays that carried verified sessions before
+  (`PINNED`: `219.100.37.105`, `219.100.37.187`) even when the sample drops
+  them. Both answered the handshake in 1271 ms and 1259 ms on 2026-12-13.
+- `scripts/probe_vpngate.py` now handshakes each relay twice and publishes the
+  faster sample plus `jitter_ms` (the spread between the two). One sample on a
+  volunteer host can pay a cold start the next dial never pays, so a single
+  number misranks a fast relay.
+- The catalog ranks two measured-alive relays by a coarse latency bucket
+  (<=400 ms, <=900 ms, <=1800 ms, slower), then by the capacity the catalog
+  measured, then by the CSV score. A 20 ms handshake difference across an ocean
+  is noise; a relay with ten times the published bandwidth is the faster
+  connection.
+- A relay measured alive only on 992 or 1194 is now dialled on that listener.
+  `VpnServer.port` carries it through the catalog, both connect paths and the
+  TLS sweep, and port agility still adds the 443 fallback.
+- The on-device latency sweep skips relays the published file measured dead,
+  so a 99-row catalog no longer costs 99 four-second timeouts.
+- `.github/workflows/vpngate-servers.yml` probes the new roster in the same
+  hourly run, so the health file always describes the list that is published.
+
+**Measured on 2026-12-13 (local run).**
+
+| Item | Result |
+|---|---|
+| Catalog rows | 99, across 14 countries |
+| Relays answering the handshake | 20 / 99 |
+| Fastest measured handshake | 500 ms (`130.49.155.123`), 556 ms (`150.40.105.25`) |
+| Next group | 1149-1157 ms, all `219.100.*` volunteer hosts |
+| Handshake jitter (best vs second sample) | 6-164 ms on the live relays |
+| `flutter analyze` | 62 pre-existing info/warning issues, 0 errors |
+| `flutter test` | 236 tests, all pass |
+
+### REALITY pool refresh
+
+`scripts/refresh_reality_pool.py` pulled the community aggregators and dialled
+300 candidates with a real Xray session. Only relays that moved a 64 KiB
+payload are shipped, ranked by measured throughput:
+
+| Item | Before | After |
+|---|---|---|
+| RELAY pool | 28 (8 share-link) | 36 (26 REALITY + 10 share-link) |
+| Data-plane gate | 4 / 28 healthy | 36 / 36 shipped after a live download |
+| Live session, 3 runs | 669-1472 ms to first byte | 626-653 ms to first byte |
+
+The live session test (`flutter test tool/live/reality_session_live_test.dart`)
+ran green against the new pool: host direct IP `192.228.119.22`, exit
+`152.53.239.182` (DE) through `vc-877b51a928`, and the same relay returned the
+DE IPv6 address on another run. A dial to an address that cannot answer ended
+at the 15 s budget the test applies around the dial, which is the app's 14 s
+phase cap plus slack.
+
+**Not measured.** The new ranking was not run on a device or an emulator, so
+the effect on a real connect time is unknown, and no relay in this sample
+answered only on an alternate port, so that path is covered by tests, not by a
+live dial.

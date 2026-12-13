@@ -13,6 +13,11 @@ class VpnServer {
   final int uptime;
   final String openVpnConfigBase64;
 
+  /// TCP listener this row should be dialled on. VPN Gate relays answer
+  /// SoftEther on 443, and a relay blocked on 443 often still answers on 992
+  /// or 1194; the published handshake measurements set this.
+  final int port;
+
   /// Who operates this relay. Catalog rows are community-contributed until a
   /// private source says otherwise.
   final TrustTier trustTier;
@@ -28,6 +33,7 @@ class VpnServer {
     required this.numVpnSessions,
     required this.uptime,
     required this.openVpnConfigBase64,
+    this.port = 443,
     this.trustTier = TrustTier.bootstrap,
   });
 
@@ -44,7 +50,28 @@ class VpnServer {
           int.tryParse(json['NumVpnSessions']?.toString() ?? '0') ?? 0,
       uptime: int.tryParse(json['Uptime']?.toString() ?? '0') ?? 0,
       openVpnConfigBase64: json['OpenVPN_ConfigData_Base64']?.toString() ?? '',
+      port: _port(json['Port']),
     );
+  }
+
+  VpnServer onPort(int listener) => VpnServer(
+    hostName: hostName,
+    ip: ip,
+    countryLong: countryLong,
+    countryShort: countryShort,
+    score: score,
+    ping: ping,
+    speed: speed,
+    numVpnSessions: numVpnSessions,
+    uptime: uptime,
+    openVpnConfigBase64: openVpnConfigBase64,
+    port: listener,
+    trustTier: trustTier,
+  );
+
+  static int _port(Object? raw) {
+    final port = int.tryParse(raw?.toString() ?? '') ?? 0;
+    return port > 0 && port <= 65535 ? port : 443;
   }
 
   String get speedMbps => (speed / 1024 / 1024).toStringAsFixed(1);
@@ -55,6 +82,10 @@ class VpnServer {
     if (cut > 0) return countryLong.substring(0, cut);
     return countryLong;
   }
+
+  /// Capacity the catalog measured for this relay, in megabits per second.
+  /// Zero when the volunteer did not publish a number.
+  double get capacityMbps => speed <= 0 ? 0 : speed / 1024 / 1024;
 
   /// Country only. Hostnames and addresses stay off the private-app UI.
   String get publicLabel =>

@@ -33,7 +33,12 @@ VpnGateHealth _health(
   )!;
 }
 
-VpnServer _server(String ip, {int score = 1000}) {
+VpnServer _server(
+  String ip, {
+  int score = 1000,
+  int speed = 100,
+  int port = 443,
+}) {
   return VpnServer(
     hostName: 'relay.opengw.net',
     ip: ip,
@@ -41,10 +46,11 @@ VpnServer _server(String ip, {int score = 1000}) {
     countryShort: 'JP',
     score: score,
     ping: 10,
-    speed: 100,
+    speed: speed,
     numVpnSessions: 1,
     uptime: 1,
     openVpnConfigBase64: '',
+    port: port,
   );
 }
 
@@ -149,6 +155,88 @@ void main() {
       final scores = health.scoresFor(['203.0.113.7', '198.51.100.9']);
       expect(scores.keys, ['203.0.113.7']);
       expect(scores.values.single, lessThan(0));
+    });
+  });
+
+  group('listener and capacity', () {
+    test('a relay measured alive on 992 is dialled on 992', () async {
+      final health = VpnGateHealth.parse(
+        jsonEncode({
+          'schema': VpnGateHealth.schema,
+          'generated_at': DateTime.now().toUtc().toIso8601String(),
+          'probes': [
+            {'ip': '203.0.113.7', 'ok': true, 'ms': 700, 'port': 992},
+            {'ip': '203.0.113.8', 'ok': false, 'ms': 0, 'port': 0},
+          ],
+        }),
+      )!;
+
+      expect(health.portFor('203.0.113.7'), 992);
+      // A dead or unmeasured row keeps the primary listener.
+      expect(health.portFor('203.0.113.8'), 443);
+      expect(health.portFor('203.0.113.200'), 443);
+
+      final source = CatalogSource(
+        'test',
+        () async => [_server('203.0.113.7'), _server('203.0.113.8')],
+        health: health,
+      );
+      final relays = await source.load();
+
+      expect(relays.first.port, 992);
+      expect(relays.first.host, '203.0.113.7');
+      expect(relays.last.port, 443);
+    });
+
+    test('a dead relay is reported dead, an unmeasured one is not', () {
+      final health = _health({'203.0.113.7': (ok: false, ms: 0)});
+
+      expect(health.isDead('203.0.113.7'), isTrue);
+      expect(health.isDead('203.0.113.8'), isFalse);
+      expect(health.msFor('203.0.113.7'), isNull);
+    });
+
+    test('inside one latency bucket the faster pipe is listed first', () async {
+      // 700 ms and 760 ms describe the same path; the volunteer that
+      // publishes ten times the bandwidth is the faster connection.
+      final health = _health({
+        '203.0.113.7': (ok: true, ms: 760),
+        '203.0.113.8': (ok: true, ms: 700),
+      });
+      final source = CatalogSource(
+        'test',
+        () async => [
+          _server('203.0.113.7', score: 10, speed: 2 * 1024 * 1024),
+          _server('203.0.113.8', score: 10, speed: 200 * 1024),
+        ],
+        health: health,
+      );
+
+      final relays = await source.load();
+
+      expect(relays.map((relay) => relay.host).toList(), [
+        '203.0.113.7',
+        '203.0.113.8',
+      ]);
+    });
+
+    test('a much lower handshake timeout still wins over bandwidth', () async {
+      final health = _health({
+        '203.0.113.7': (ok: true, ms: 2400),
+        '203.0.113.8': (ok: true, ms: 300),
+      });
+      final source = CatalogSource(
+        'test',
+        () async => [
+          _server('203.0.113.7', score: 10, speed: 900 * 1024 * 1024),
+          _server('203.0.113.8', score: 10, speed: 100 * 1024),
+        ],
+        health: health,
+      );
+
+      final relays = await source.load();
+
+      expect(relays.first.host, '203.0.113.8');
     });
   });
 

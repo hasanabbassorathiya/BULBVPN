@@ -998,6 +998,7 @@ class VpnController {
     return RelayTarget(
       dial: server.ip,
       sni: sni.isEmpty ? server.ip : sni,
+      port: server.port,
       countryCode: server.countryShort.toUpperCase(),
       countryName: server.displayCountry,
       pingMs: pingMs ?? server.ping,
@@ -1066,6 +1067,7 @@ class VpnController {
             RelayTarget(
               dial: dial,
               sni: sni.isEmpty ? dial : sni,
+              port: selected?.port ?? 443,
               countryCode: code,
               countryName: name,
               pingMs: selected?.ping ?? 0,
@@ -2120,11 +2122,15 @@ class VpnController {
     final seen = {...alreadyProbed};
     final pool = <RelayTarget>[];
     for (final server in servers) {
-      if (server.ip.isEmpty || !seen.add(server.ip)) continue;
+      if (server.ip.isEmpty) continue;
+      // A relay measured alive on 992 is a different listener from the 443
+      // row, so both may enter the sweep.
+      if (!seen.add(relayReachabilityKey(server.ip, server.port))) continue;
       pool.add(
         RelayTarget(
           dial: server.ip,
           sni: SoftEtherVpn.fqdn(server.hostName),
+          port: server.port,
           countryCode: server.countryShort.toUpperCase(),
           countryName: server.displayCountry,
           pingMs: server.ping,

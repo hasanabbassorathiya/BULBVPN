@@ -25,8 +25,14 @@ List<RelayTarget> alternatePortTargets(
     for (final target in targets)
       relayReachabilityKey(target.dial, target.port),
   };
+  // A row measured on an alternate listener must still get its 443 fallback:
+  // the healthy port can die while the primary one comes back.
+  final ordered = <int>[...ports];
+  if (targets.any((target) => target.port != 443) && !ordered.contains(443)) {
+    ordered.add(443);
+  }
   final alternates = <RelayTarget>[];
-  for (final port in ports) {
+  for (final port in ordered) {
     var taken = 0;
     for (final target in targets) {
       if (taken >= perPort) break;

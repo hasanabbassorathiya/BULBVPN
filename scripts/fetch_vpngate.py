@@ -9,6 +9,7 @@ reachable DNS name is that label plus .opengw.net.
 
 from __future__ import annotations
 
+import argparse
 import csv
 import json
 import sys
@@ -19,7 +20,18 @@ SOURCE = "https://www.vpngate.net/api/iphone/"
 # Each call returns a random ~100-server sample of the pool, so one fetch sees
 # a thin slice. Union a few calls so a device that cannot reach VPN Gate itself
 # still gets a catalog wide enough to contain relays its carrier allows.
-SAMPLES = 5
+# Each sample is a random slice of the whole public pool, so the union of a
+# dozen calls covers a wide part of it. Before 2026-12 the build took five
+# samples (106 rows) and one country often had a single relay; the pool has
+# thousands of hosts and a phone needs enough of them to survive a carrier that
+# blocks one region. The cap keeps the bundled asset small.
+SAMPLES = 12
+MAX_ROWS = 400
+# Relays that carried verified sessions on Iranian carriers. The public API
+# returns one cached sample, so a proven address can drop out of the list while
+# it still answers. Each one is kept from the previous file and measured again
+# with the rest of the roster.
+PINNED = ("219.100.37.105", "219.100.37.187")
 OUT = Path(__file__).resolve().parents[1] / "data" / "vpngate.json"
 FIELDS = (
     "#HostName",
@@ -88,9 +100,16 @@ def parse(body: str) -> list[dict[str, str]]:
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--samples", type=int, default=SAMPLES)
+    parser.add_argument("--max-rows", type=int, default=MAX_ROWS)
+    args = parser.parse_args()
+
     rows: list[dict[str, str]] = []
     seen: set[str] = set()
-    for _ in range(SAMPLES):
+    for _ in range(max(1, args.samples)):
+        if len(rows) >= args.max_rows:
+            break
         try:
             batch = parse(fetch_csv())
         except Exception as error:  # keep whatever earlier samples returned
@@ -99,8 +118,26 @@ def main() -> int:
         for row in batch:
             if row["IP"] in seen:
                 continue
+            if len(rows) >= args.max_rows:
+                break
             seen.add(row["IP"])
             rows.append(row)
+    if PINNED and OUT.exists():
+        try:
+            stored = {
+                str(row.get("IP") or "").strip(): row
+                for row in json.loads(OUT.read_text(encoding="utf-8"))
+                if isinstance(row, dict)
+            }
+        except ValueError:
+            stored = {}
+        for ip in PINNED:
+            if ip in seen or ip not in stored:
+                continue
+            seen.add(ip)
+            rows.append(stored[ip])
+            print(f"kept proven relay {ip} from the previous list", file=sys.stderr)
+    rows.sort(key=lambda row: int(row.get("Score") or "0"), reverse=True)
     if len(rows) < 10:
         print(f"refusing to publish a short list ({len(rows)} rows)", file=sys.stderr)
         return 1

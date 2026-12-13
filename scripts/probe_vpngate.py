@@ -64,18 +64,36 @@ def handshake(ip: str, sni: str, port: int, timeout: float) -> tuple[bool, int, 
 
 
 def probe(row: dict, timeout: float) -> dict:
+    """Handshake the relay and report the fastest of two samples.
+
+    One sample on a volunteer host can spend a second in a cold start that the
+    next dial never pays, so a single number misranks a fast relay. The file
+    keeps the faster handshake and the spread between the two, which is what
+    the app needs to tell a stable relay from a lucky one.
+    """
     ip = str(row.get("IP") or "").strip()
     sni = sni_for(row)
     errors: list[str] = []
     for port in (PRIMARY_PORT, *ALTERNATE_PORTS):
         ok, ms, error = handshake(ip, sni, port, timeout)
-        if ok:
-            return {"ip": ip, "ok": True, "ms": ms, "port": port, "error": ""}
-        errors.append(error)
+        if not ok:
+            errors.append(error)
+            continue
+        second_ok, second_ms, _ = handshake(ip, sni, port, timeout)
+        samples = [ms, second_ms] if second_ok else [ms]
+        return {
+            "ip": ip,
+            "ok": True,
+            "ms": min(samples),
+            "jitter_ms": max(samples) - min(samples),
+            "port": port,
+            "error": "",
+        }
     return {
         "ip": ip,
         "ok": False,
         "ms": 0,
+        "jitter_ms": 0,
         "port": 0,
         "error": ",".join(errors)[:140],
     }
@@ -93,8 +111,8 @@ def main() -> int:
         default="data/vpngate_health.json",
         help="where to write the measurements",
     )
-    parser.add_argument("--timeout", type=float, default=6.0)
-    parser.add_argument("--workers", type=int, default=24)
+    parser.add_argument("--timeout", type=float, default=4.0)
+    parser.add_argument("--workers", type=int, default=40)
     parser.add_argument(
         "--only",
         default="",

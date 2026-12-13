@@ -51,6 +51,25 @@ class VpnGateHealth {
 
   static const _maxMs = 120000;
 
+  /// True when the last run opened the tunnel handshake and the relay did not
+  /// answer. A dead row costs a four-second timeout on every dial, so the
+  /// catalog puts it last and the on-device sweep skips it.
+  bool isDead(String ip) => byIp[ip]?.ok == false;
+
+  /// Fastest measured handshake in milliseconds, or null when unmeasured.
+  int? msFor(String ip) {
+    final entry = byIp[ip];
+    return entry != null && entry.ok ? entry.ms : null;
+  }
+
+  /// Listener the relay answered on. A relay that only answers on 992 must be
+  /// dialled on 992: the 443 dial would fail on a carrier that filters HTTPS.
+  int portFor(String ip) {
+    final entry = byIp[ip];
+    if (entry == null || !entry.ok) return 443;
+    return entry.port > 0 && entry.port <= 65535 ? entry.port : 443;
+  }
+
   bool get usable => DateTime.now().difference(generatedAt) < maxAge;
 
   bool get usableAsBundledPrior =>
@@ -92,9 +111,9 @@ class VpnGateHealth {
   /// Ranking adjustment for the catalog order; lower sorts first.
   ///
   /// A relay measured dead sits below one that was never measured (0), so a
-  /// fresh roster entry still gets a chance. A live measurement both ways:
-  /// answering relays rise, and the faster the handshake the higher they rise.
-  /// Past [maxAge] only the dead verdict is believed, because a volunteer host
+  /// fresh roster entry still gets a chance. A relay that answered has a
+  /// negative score, and fewer milliseconds means a lower score. Past
+  /// [maxAge] only the dead verdict is believed, because a volunteer host
   /// can come back at any time.
   double? scoreFor(String ip) {
     final entry = byIp[ip];

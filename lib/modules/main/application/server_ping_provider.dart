@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:bulbvpn/modules/core/log.dart';
 import 'package:bulbvpn/modules/core/vpn_server.dart';
+import 'package:bulbvpn/modules/core/vpngate_health.dart';
 
 /// Outcome of a live latency probe for one server. Unlike the `ms` column
 /// broadcast by the server list, this is measured by the device itself.
@@ -124,13 +125,27 @@ class ServerPingNotifier extends StateNotifier<ServerPingState> {
   }
 
   Future<void> _probeAll(List<VpnServer> servers, int generation) async {
-    final fresh = <String, ServerPing>{
-      for (final s in servers) s.ip: ServerPing.pending,
-    };
+    // The scheduled handshake run already measured the whole roster. A relay
+    // it saw not answer costs a four-second timeout here for no new
+    // information, so it is reported as unreachable and skipped. A relay that
+    // answered, or one nobody measured, is timed from this device because the
+    // network it sits on decides the real latency.
+    final health = await VpnGateHealthStore.load();
+    if (generation != _generation) return;
+    final fresh = <String, ServerPing>{};
+    final toProbe = <VpnServer>[];
+    for (final server in servers) {
+      if (health != null && health.isDead(server.ip)) {
+        fresh[server.ip] = ServerPing.timeout;
+        continue;
+      }
+      fresh[server.ip] = ServerPing.pending;
+      toProbe.add(server);
+    }
     state = ServerPingState(byIp: fresh, probing: true);
     _pending.clear();
 
-    final slots = List<int>.generate(servers.length, (i) => i);
+    final slots = List<int>.generate(toProbe.length, (i) => i);
     var next = 0;
 
     Future<void> worker() async {
@@ -138,22 +153,25 @@ class ServerPingNotifier extends StateNotifier<ServerPingState> {
         if (generation != _generation) return;
         final i = next++;
         if (i >= slots.length) return;
-        final server = servers[i];
+        final server = toProbe[i];
         await _probeOne(server, generation);
       }
     }
 
     final workerCount = _maxConcurrent.clamp(
       1,
-      servers.isEmpty ? 1 : servers.length,
+      toProbe.isEmpty ? 1 : toProbe.length,
     );
     final workers = List.generate(workerCount, (_) => worker());
     await Future.wait(workers);
 
     if (generation == _generation) {
       _flushPending();
+      final alive =
+          state.byIp.values.where((p) => p.status == PingStatus.ok).length;
       Log().addLog(
-        '[Ping] Measured ${state.byIp.values.where((p) => p.status == PingStatus.ok).length}/${servers.length} servers',
+        '[Ping] Measured $alive/${toProbe.length} servers '
+        '(${servers.length - toProbe.length} already measured dead)',
       );
     }
   }
@@ -169,7 +187,9 @@ class ServerPingNotifier extends StateNotifier<ServerPingState> {
     try {
       final attempt = SecureSocket.connect(
         server.ip,
-        443,
+        // The published measurements say which listener this relay answers
+        // on; timing 443 for a relay alive on 992 would report a dead relay.
+        server.port,
         timeout: _timeout,
         // VPN Gate relays use self-signed certificates; the probe only times
         // the handshake and never sends data.

@@ -1,205 +1,261 @@
 {
   "schema": 1,
-  "generated_at": "2026-12-12T23:49:40.840757+00:00",
-  "catalog_generated_at": "2026-11-13T12:29:14.089533+00:00",
-  "healthy": 4,
-  "total": 28,
+  "generated_at": "2026-12-13T00:34:30.813180+00:00",
+  "catalog_generated_at": "2026-12-13T00:34:30.813180+00:00",
+  "healthy": 36,
+  "total": 36,
   "probes": [
-    {
-      "id": "vc-bab76dbb99",
-      "ok": false,
-      "bytes": 0,
-      "ms": 601,
-      "error": "curl: (35) LibreSSL SSL_connect: SSL_ERROR_SYSCALL in connection to speed.cloudflare.com:443"
-    },
-    {
-      "id": "vc-56ab6c6bf7",
-      "ok": false,
-      "bytes": 0,
-      "ms": 554,
-      "error": "curl: (35) LibreSSL SSL_connect: SSL_ERROR_SYSCALL in connection to speed.cloudflare.com:443"
-    },
-    {
-      "id": "vc-dff45992e2",
-      "ok": false,
-      "bytes": 0,
-      "ms": 12018,
-      "error": "curl: (28) Connection timed out after 12004 milliseconds"
-    },
-    {
-      "id": "vc-9f3bc48fa9",
-      "ok": false,
-      "bytes": 0,
-      "ms": 12022,
-      "error": "curl: (28) Connection timed out after 12006 milliseconds"
-    },
-    {
-      "id": "vc-fdecf8ac7f",
-      "ok": false,
-      "bytes": 0,
-      "ms": 12020,
-      "error": "curl: (28) Connection timed out after 12004 milliseconds"
-    },
-    {
-      "id": "vc-7534d4399c",
-      "ok": false,
-      "bytes": 0,
-      "ms": 1666,
-      "error": "curl: (35) LibreSSL SSL_connect: SSL_ERROR_SYSCALL in connection to speed.cloudflare.com:443"
-    },
-    {
-      "id": "vc-90662b0f9a",
-      "ok": false,
-      "bytes": 0,
-      "ms": 544,
-      "error": "curl: (35) LibreSSL SSL_connect: SSL_ERROR_SYSCALL in connection to speed.cloudflare.com:443"
-    },
-    {
-      "id": "vc-47f0e342ae",
-      "ok": true,
-      "bytes": 65536,
-      "ms": 1223,
-      "error": ""
-    },
-    {
-      "id": "vc-48f4ddcce2",
-      "ok": false,
-      "bytes": 0,
-      "ms": 5922,
-      "error": "curl: (35) Recv failure: Connection reset by peer"
-    },
-    {
-      "id": "vc-39a5333a1c",
-      "ok": false,
-      "bytes": 0,
-      "ms": 12027,
-      "error": "curl: (28) Connection timed out after 12003 milliseconds"
-    },
-    {
-      "id": "vc-76e4dc873f",
-      "ok": false,
-      "bytes": 0,
-      "ms": 3942,
-      "error": "curl: (35) Recv failure: Connection reset by peer"
-    },
-    {
-      "id": "vc-e916e40c72",
-      "ok": false,
-      "bytes": 0,
-      "ms": 12025,
-      "error": "curl: (28) Connection timed out after 12005 milliseconds"
-    },
-    {
-      "id": "vc-14f9d87ba5",
-      "ok": false,
-      "bytes": 0,
-      "ms": 3729,
-      "error": "curl: (35) Recv failure: Connection reset by peer"
-    },
-    {
-      "id": "vc-6867f6eb3c",
-      "ok": true,
-      "bytes": 65536,
-      "ms": 5088,
-      "error": ""
-    },
-    {
-      "id": "vc-67c2d00854",
-      "ok": false,
-      "bytes": 0,
-      "ms": 3701,
-      "error": "curl: (35) Recv failure: Connection reset by peer"
-    },
-    {
-      "id": "vc-c6cbedde74",
-      "ok": false,
-      "bytes": 0,
-      "ms": 2212,
-      "error": "curl: (35) Recv failure: Connection reset by peer"
-    },
     {
       "id": "vc-877b51a928",
       "ok": true,
       "bytes": 65536,
-      "ms": 938,
+      "ms": 928,
       "error": ""
     },
     {
-      "id": "vc-0e481fb3b7",
-      "ok": false,
-      "bytes": 0,
-      "ms": 12021,
-      "error": "curl: (28) Connection timed out after 12004 milliseconds"
+      "id": "vc-e27bffa4c8",
+      "ok": true,
+      "bytes": 65536,
+      "ms": 939,
+      "error": ""
     },
     {
-      "id": "vc-1d2f4c7dd6",
-      "ok": false,
-      "bytes": 0,
-      "ms": 12021,
-      "error": "curl: (28) Connection timed out after 12004 milliseconds"
+      "id": "vc-dbce38f6af",
+      "ok": true,
+      "bytes": 65536,
+      "ms": 976,
+      "error": ""
+    },
+    {
+      "id": "vc-100be8b885",
+      "ok": true,
+      "bytes": 65536,
+      "ms": 990,
+      "error": ""
     },
     {
       "id": "vc-5939270853",
       "ok": true,
       "bytes": 65536,
-      "ms": 1022,
+      "ms": 1000,
       "error": ""
     },
     {
-      "id": "vc-377a1476fb",
-      "ok": false,
-      "bytes": 0,
-      "ms": 12025,
-      "error": "curl: (28) Connection timed out after 12004 milliseconds"
+      "id": "vc-1e38988601",
+      "ok": true,
+      "bytes": 65536,
+      "ms": 1001,
+      "error": ""
     },
     {
-      "id": "vc-1918ae6ebf",
-      "ok": false,
-      "bytes": 0,
-      "ms": 700,
-      "error": "curl: (35) LibreSSL SSL_connect: SSL_ERROR_SYSCALL in connection to speed.cloudflare.com:443"
+      "id": "vc-7a3c41d0f7",
+      "ok": true,
+      "bytes": 65536,
+      "ms": 1033,
+      "error": ""
     },
     {
-      "id": "vc-0039ccf526",
-      "ok": false,
-      "bytes": 0,
-      "ms": 12026,
-      "error": "curl: (28) Connection timed out after 12005 milliseconds"
+      "id": "vc-28514fa7ad",
+      "ok": true,
+      "bytes": 65536,
+      "ms": 1041,
+      "error": ""
     },
     {
-      "id": "vc-e210dfc3b6",
-      "ok": false,
-      "bytes": 0,
-      "ms": 12025,
-      "error": "curl: (28) Connection timed out after 12006 milliseconds"
+      "id": "vc-33377f4970",
+      "ok": true,
+      "bytes": 65536,
+      "ms": 1094,
+      "error": ""
     },
     {
-      "id": "vc-c9d1e9a987",
-      "ok": false,
-      "bytes": 30052,
-      "ms": 12021,
-      "error": "curl: (28) Operation timed out after 12001 milliseconds with 30052 out of 65536 bytes received"
+      "id": "vc-6799def924",
+      "ok": true,
+      "bytes": 65536,
+      "ms": 1095,
+      "error": ""
     },
     {
-      "id": "vc-1694277fd5",
-      "ok": false,
-      "bytes": 27314,
-      "ms": 12022,
-      "error": "curl: (28) Operation timed out after 12002 milliseconds with 27314 out of 65536 bytes received"
+      "id": "vc-3c4d135563",
+      "ok": true,
+      "bytes": 65536,
+      "ms": 1097,
+      "error": ""
     },
     {
-      "id": "vc-8625bea1ac",
-      "ok": false,
-      "bytes": 0,
-      "ms": 6611,
-      "error": "curl: (35) Recv failure: Connection reset by peer"
+      "id": "vc-6867f6eb3c",
+      "ok": true,
+      "bytes": 65536,
+      "ms": 1163,
+      "error": ""
     },
     {
-      "id": "vc-51e2971da5",
-      "ok": false,
-      "bytes": 0,
-      "ms": 6051,
-      "error": "curl: (35) Recv failure: Connection reset by peer"
+      "id": "vc-6e2b288846",
+      "ok": true,
+      "bytes": 65536,
+      "ms": 1181,
+      "error": ""
+    },
+    {
+      "id": "vc-f8c933735d",
+      "ok": true,
+      "bytes": 65536,
+      "ms": 1191,
+      "error": ""
+    },
+    {
+      "id": "vc-ab7aebf8b1",
+      "ok": true,
+      "bytes": 65536,
+      "ms": 1192,
+      "error": ""
+    },
+    {
+      "id": "vc-14133fea1d",
+      "ok": true,
+      "bytes": 65536,
+      "ms": 1209,
+      "error": ""
+    },
+    {
+      "id": "vc-47f0e342ae",
+      "ok": true,
+      "bytes": 65536,
+      "ms": 1234,
+      "error": ""
+    },
+    {
+      "id": "vc-2f24379886",
+      "ok": true,
+      "bytes": 65536,
+      "ms": 1266,
+      "error": ""
+    },
+    {
+      "id": "vc-142238ca03",
+      "ok": true,
+      "bytes": 65536,
+      "ms": 1272,
+      "error": ""
+    },
+    {
+      "id": "vc-6aba67efc3",
+      "ok": true,
+      "bytes": 65536,
+      "ms": 1374,
+      "error": ""
+    },
+    {
+      "id": "vc-6711cd7591",
+      "ok": true,
+      "bytes": 65536,
+      "ms": 1374,
+      "error": ""
+    },
+    {
+      "id": "vc-37eef685f4",
+      "ok": true,
+      "bytes": 65536,
+      "ms": 1428,
+      "error": ""
+    },
+    {
+      "id": "vc-3e945000f8",
+      "ok": true,
+      "bytes": 65536,
+      "ms": 1650,
+      "error": ""
+    },
+    {
+      "id": "vc-0fc6b15dfa",
+      "ok": true,
+      "bytes": 65536,
+      "ms": 1666,
+      "error": ""
+    },
+    {
+      "id": "vc-8887d20ecb",
+      "ok": true,
+      "bytes": 65536,
+      "ms": 1784,
+      "error": ""
+    },
+    {
+      "id": "vc-2e824e6f45",
+      "ok": true,
+      "bytes": 65536,
+      "ms": 1888,
+      "error": ""
+    },
+    {
+      "id": "vc-7df69348b5",
+      "ok": true,
+      "bytes": 65536,
+      "ms": 1021,
+      "error": ""
+    },
+    {
+      "id": "vc-0a2ce45f9f",
+      "ok": true,
+      "bytes": 65536,
+      "ms": 1029,
+      "error": ""
+    },
+    {
+      "id": "vc-7b5b6ce26d",
+      "ok": true,
+      "bytes": 65536,
+      "ms": 1200,
+      "error": ""
+    },
+    {
+      "id": "vc-a350e4e9dd",
+      "ok": true,
+      "bytes": 65536,
+      "ms": 1903,
+      "error": ""
+    },
+    {
+      "id": "vc-8be6bf9de1",
+      "ok": true,
+      "bytes": 65536,
+      "ms": 2434,
+      "error": ""
+    },
+    {
+      "id": "vc-4def19e2dc",
+      "ok": true,
+      "bytes": 65536,
+      "ms": 2458,
+      "error": ""
+    },
+    {
+      "id": "vc-7b766592cc",
+      "ok": true,
+      "bytes": 65536,
+      "ms": 3024,
+      "error": ""
+    },
+    {
+      "id": "vc-1b7381642f",
+      "ok": true,
+      "bytes": 65536,
+      "ms": 4810,
+      "error": ""
+    },
+    {
+      "id": "vc-3d0644acb1",
+      "ok": true,
+      "bytes": 65536,
+      "ms": 5963,
+      "error": ""
+    },
+    {
+      "id": "vc-ad2a7748ee",
+      "ok": true,
+      "bytes": 65536,
+      "ms": 7679,
+      "error": ""
     }
   ]
 }

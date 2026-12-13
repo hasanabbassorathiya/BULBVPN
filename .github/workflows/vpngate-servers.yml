@@ -21,9 +21,15 @@ jobs:
       - name: Fetch and write data/vpngate.json
         run: python3 scripts/fetch_vpngate.py
 
+      # Handshake the new rows right away. The health file ranks the catalog
+      # and lets the on-device sweep skip dead relays, so it must describe the
+      # roster that is published, not the one from the last probe run.
+      - name: Measure the new roster
+        run: python3 scripts/probe_vpngate.py --workers 40 --timeout 4
+
       - name: Commit when the list changed
         run: |
-          git add data/vpngate.json
+          git add data/vpngate.json data/vpngate_health.json
           if git diff --cached --quiet; then
             echo "Server list is unchanged."
             exit 0

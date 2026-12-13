@@ -114,11 +114,40 @@ class CatalogSource implements RelaySource {
   /// Lower is better. An unmeasured relay scores 0, so it keeps its place
   /// between the relays that answered and the ones measured dead: a new
   /// roster entry must still be dialled once.
+  ///
+  /// Two relays that both answered are separated by a coarse latency bucket
+  /// first, then by the capacity the catalog measured, then by its score. A
+  /// 20 ms handshake difference on the other side of the planet is noise; a
+  /// relay with ten times the published bandwidth is the faster connection.
   int _compare(VpnServer a, VpnServer b) {
     final ha = health?.scoreFor(a.ip) ?? 0;
     final hb = health?.scoreFor(b.ip) ?? 0;
-    if (ha != hb) return ha.compareTo(hb);
+    final aliveA = ha < 0;
+    final aliveB = hb < 0;
+    if (!aliveA || !aliveB) {
+      // Dead (45000) sits below unmeasured (0); the difference is what keeps a
+      // volunteer host that stopped answering out of the first dial window.
+      if (ha != hb) return ha.compareTo(hb);
+      return b.score.compareTo(a.score);
+    }
+    if (aliveA) {
+      final bucket = _latencyBucket(
+        health?.msFor(a.ip),
+      ).compareTo(_latencyBucket(health?.msFor(b.ip)));
+      if (bucket != 0) return bucket;
+      final capacity = b.capacityMbps.compareTo(a.capacityMbps);
+      if (capacity != 0) return capacity;
+    }
     return b.score.compareTo(a.score);
+  }
+
+  /// Near-equal relays rank together so measured throughput can decide.
+  static int _latencyBucket(int? ms) {
+    if (ms == null) return 3;
+    if (ms <= 400) return 0;
+    if (ms <= 900) return 1;
+    if (ms <= 1800) return 2;
+    return 3;
   }
 
   @override
@@ -130,7 +159,9 @@ class CatalogSource implements RelaySource {
       if (row.ip.isEmpty) continue;
       final relay = TitanRelay(
         host: row.ip,
-        port: 443,
+        // A relay that only answered on 992 is dialled on 992; it is still a
+        // working relay, and 443 is the fallback for every other row.
+        port: health?.portFor(row.ip) ?? 443,
         protocols: const {TitanProtocol.softEther},
         countryCode: row.countryShort.toUpperCase(),
         countryName: row.displayCountry,
@@ -140,8 +171,12 @@ class CatalogSource implements RelaySource {
       );
       if (!relay.isDialable) continue;
       // Two rows for one address are one endpoint; the higher score comes
-      // first because the list is already sorted.
-      rowsByKey.putIfAbsent(relay.key, () => row);
+      // first because the list is already sorted. The listener the relay
+      // answered on travels with the row, so the dial uses it.
+      rowsByKey.putIfAbsent(
+        relay.key,
+        () => row.onPort(relay.port),
+      );
       relays.add(relay);
     }
     return relays;
