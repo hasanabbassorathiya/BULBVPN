@@ -355,20 +355,24 @@ void main() {
         RealityRelay.fromJson(_entry(id: 'r2', host: '198.51.100.4'))!,
       ];
       final dials = RealityRelay.dialPlan(relays);
-      expect(dials.take(3).map((d) => d.fingerprint).toList(), [
+      expect(dials.take(5).map((d) => d.fingerprint).toList(), [
         'hellochrome_120',
         'ios',
         'hellochrome_106_shuffle',
+        'hellofirefox_120',
+        'hellosafari_16_0',
       ]);
       // Shape is systemic, address is per-relay: the second address is still
       // reached, but with one narrow shape plus the published one rather than
       // the whole ladder again.
-      expect(dials.length, 6);
+      expect(dials.length, 8);
       expect(dials[3].host, '203.0.113.9');
-      expect(dials[3].fingerprint, 'chrome');
-      expect(dials[4].host, '198.51.100.4');
-      expect(dials[4].fingerprint, 'hellochrome_120');
+      expect(dials[3].fingerprint, 'hellofirefox_120');
+      expect(dials[4].fingerprint, 'hellosafari_16_0');
       expect(dials[5].fingerprint, 'chrome');
+      expect(dials[6].host, '198.51.100.4');
+      expect(dials[6].fingerprint, 'hellochrome_120');
+      expect(dials[7].fingerprint, 'chrome');
     },
   );
 
@@ -381,6 +385,8 @@ void main() {
       'hellochrome_120',
       'ios',
       'hellochrome_106_shuffle',
+      'hellofirefox_120',
+      'hellosafari_16_0',
     });
   });
 
@@ -417,6 +423,8 @@ void main() {
         'ios',
         'hellochrome_120',
         'hellochrome_106_shuffle',
+        'hellofirefox_120',
+        'hellosafari_16_0',
         'chrome',
       ]);
     },
@@ -430,8 +438,8 @@ void main() {
         RealityRelay.fromJson(_entry(id: 'r2', host: '198.51.100.4'))!,
       ];
       final dials = RealityRelay.dialPlan(relays, preferredShape: 'ios');
-      expect(dials.length, 6);
-      expect(dials.skip(4).map((d) => '${d.host} ${d.fingerprint}').toList(), [
+      expect(dials.length, 8);
+      expect(dials.skip(6).map((d) => '${d.host} ${d.fingerprint}').toList(), [
         '198.51.100.4 ios',
         '198.51.100.4 chrome',
       ]);

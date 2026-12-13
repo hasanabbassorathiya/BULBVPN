@@ -119,6 +119,8 @@ class RealityRelay {
     'hellochrome_120',
     'ios',
     'hellochrome_106_shuffle',
+    'hellofirefox_120',
+    'hellosafari_16_0',
   ];
 
   /// Fingerprint names whose ClientHello no longer fits one TCP segment.
