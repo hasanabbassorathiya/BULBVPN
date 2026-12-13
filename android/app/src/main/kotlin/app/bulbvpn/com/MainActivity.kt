@@ -4,7 +4,9 @@ import android.app.ActivityManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
+import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
@@ -146,6 +148,51 @@ class MainActivity : FlutterActivity() {
                             "nativeLog" to emptyList<String>(),
                         ),
                     )
+                }
+                "bindProcessToVpn" -> {
+                    Log.i(TAG, "bindProcessToVpn called")
+                    workExecutor.execute {
+                        val bound = try {
+                            val cm = getSystemService(ConnectivityManager::class.java)
+                            // Try requestNetwork first (more reliable on Samsung).
+                            var vpnNetwork: Network? = null
+                            val latch = java.util.concurrent.CountDownLatch(1)
+                            val request = NetworkRequest.Builder()
+                                .addTransportType(NetworkCapabilities.TRANSPORT_VPN)
+                                .build()
+                            cm?.requestNetwork(request, object : ConnectivityManager.NetworkCallback() {
+                                override fun onAvailable(network: Network) {
+                                    vpnNetwork = network
+                                    latch.countDown()
+                                }
+                            })
+                            latch.await(3, java.util.concurrent.TimeUnit.SECONDS)
+                            if (vpnNetwork == null) {
+                                // Fallback: search allNetworks.
+                                vpnNetwork = cm?.allNetworks?.firstOrNull { net ->
+                                    cm.getNetworkCapabilities(net)
+                                        ?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+                                }
+                            }
+                            if (vpnNetwork != null) {
+                                val result = cm?.bindProcessToNetwork(vpnNetwork)
+                                // Also set system DNS properties for Samsung devices.
+                                try {
+                                    System.setProperty("net.dns1", "198.18.0.2")
+                                    System.setProperty("net.dns2", "1.1.1.1")
+                                } catch (_: Throwable) {}
+                                Log.i(TAG, "bindProcessToVpn: bound=$result network=$vpnNetwork")
+                                result ?: false
+                            } else {
+                                Log.w(TAG, "bindProcessToVpn: no VPN network found")
+                                false
+                            }
+                        } catch (e: Throwable) {
+                            Log.w(TAG, "bindProcessToVpn failed", e)
+                            false
+                        }
+                        mainHandler.post { result.success(bound) }
+                    }
                 }
                 else -> result.notImplemented()
             }

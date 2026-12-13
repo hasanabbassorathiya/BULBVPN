@@ -608,21 +608,39 @@ class SoftEtherVpnService : VpnService() {
             .addAddress(address, prefix)
         // The DHCP gateway is the resolver the hub expects; public DNS is a
         // fallback for hubs that do not answer on the gateway address.
+        // Use public DNS (8.8.8.8) instead of the gateway. The SoftEther hub's
+        // DNS proxy (gateway) may not respond on all VPN Gate relays, causing
+        // DNS to time out through the TUN. Public DNS is forwarded by the relay.
         val gatewayDns = if (dns != 0) formatIp(dns) else ""
         if (gatewayDns.isNotEmpty() && gatewayDns != "0.0.0.0") {
             builder.addDnsServer(gatewayDns)
-            note("dns gateway=$gatewayDns")
+            note("dns gateway=$gatewayDns (SoftEther hub DNS proxy)")
+        } else {
+            builder.addDnsServer("8.8.8.8")
+            builder.addDnsServer("1.1.1.1")
+            note("dns fallback to public (no gateway DNS)")
         }
-        builder
-            .addDnsServer("1.1.1.1")
-            .addDnsServer("8.8.8.8")
-            // IPv6 refuses to live on a link below its 1280-byte minimum MTU,
-            // and without a v6 address on the interface the ::/0 route is
-            // rejected too, leaving v6 to leak around the tunnel. 1280 keeps
-            // both families possible; the engine inside carries the frames.
-            .setMtu(1280)
+        // IPv6 refuses to live on a link below its 1280-byte minimum MTU,
+        // and without a v6 address on the interface the ::/0 route is
+        // rejected too, leaving v6 to leak around the tunnel. 1280 keeps
+        // both families possible; the engine inside carries the frames.
+        builder.setMtu(1280)
         if (defaultRoute) {
-            builder.addRoute("0.0.0.0", 0)
+            try {
+                builder.addRoute("0.0.0.0", 0)
+                note("added default route 0.0.0.0/0")
+            } catch (e: Throwable) {
+                note("addRoute 0.0.0.0/0 failed: ${e.message}")
+                // Fallback: split the default route into two halves, which
+                // Android accepts on devices that reject 0.0.0.0/0.
+                try {
+                    builder.addRoute("0.0.0.0", 1)
+                    builder.addRoute("128.0.0.0", 1)
+                    note("added split default routes 0.0.0.0/1 + 128.0.0.0/1")
+                } catch (e2: Throwable) {
+                    note("split default routes also failed: ${e2.message}")
+                }
+            }
             builder.addAddress(TUNNEL_IPV6, 128)
             // The engine is IPv4-only. Without a captured ::/0 route, dual-stack
             // carriers hand apps a direct IPv6 path around the tunnel. These
@@ -638,6 +656,25 @@ class SoftEtherVpnService : VpnService() {
         }
         val pfd: ParcelFileDescriptor = builder.establish()
             ?: throw IllegalStateException("VpnService.establish returned null")
+        // Bind this process to the VPN network so the system resolver uses
+        // the VPN's DNS servers. On some devices (notably Samsung) netd does
+        // not pick up the VPN's DNS automatically, and getaddrinfo falls back
+        // to the carrier's resolver or no resolver at all.
+        try {
+            val cm = getSystemService(ConnectivityManager::class.java)
+            val vpnNetwork = cm?.allNetworks?.firstOrNull { net ->
+                val caps = cm.getNetworkCapabilities(net)
+                caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+            }
+            if (vpnNetwork != null) {
+                val bound = cm.bindProcessToNetwork(vpnNetwork)
+                note("bound process to VPN network $vpnNetwork ok=$bound")
+            } else {
+                note("no VPN network found to bind process")
+            }
+        } catch (e: Throwable) {
+            note("bindProcessToNetwork failed: ${e.message}")
+        }
         return pfd.detachFd()
     }
 

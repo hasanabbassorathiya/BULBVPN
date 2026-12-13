@@ -133,35 +133,62 @@ void main() {
     // OpenVPN is gone entirely (AGPL-3.0 vs closed-source distribution).
     // Apple dials REALITY first, with the native SoftEther tunnel as the
     // single fallback before the press fails.
-    test('Apple dials REALITY first, then SoftEther, with no third engine', () {
-      final reality = controller.indexOf('_tryReality(container');
-      final softEther = controller.indexOf('_tryAppleSoftEther(container');
+    // The macOS REALITY engine rejects the loopback SOCKS inbound
+    // (INCOMPATIBLE_LOCAL_PROXY) on every dial, so macOS now skips it and
+    // dials the native SoftEther tunnel directly. iOS keeps REALITY first.
+    test('macOS dials SoftEther directly; iOS dials REALITY first', () {
+      final macos = controller.indexOf(
+        'if (Platform.isMacOS) {\n      // The macOS REALITY engine',
+      );
+      final ios = controller.indexOf('} else if (Platform.isIOS) {');
+      expect(macos, greaterThan(-1), reason: 'the macOS branch disappeared');
+      expect(ios, greaterThan(macos));
+      final macosBranch = controller.substring(macos, ios);
+      expect(
+        macosBranch.contains('_tryAppleSoftEther(container'),
+        isTrue,
+        reason: 'macOS no longer dials SoftEther',
+      );
+      expect(
+        macosBranch.contains('_tryReality(container'),
+        isFalse,
+        reason: 'the macOS REALITY retry storm came back',
+      );
+      final android = controller.indexOf('if (Platform.isAndroid)', ios);
+      expect(android, greaterThan(ios));
+      final iosBranch = controller.substring(ios, android);
+      final reality = iosBranch.indexOf('_tryReality(container');
+      final softEther = iosBranch.indexOf('_tryAppleSoftEther(container');
       expect(reality, greaterThan(-1));
       expect(softEther, greaterThan(reality));
       expect(controller.contains('openvpn_dart'), isFalse);
       expect(controller.contains('_attemptCandidate'), isFalse);
     });
 
-    /// Android's failure mode on Iranian LTE was spending the whole 100s budget
-    /// dialling engines the carriers black-hole, then reporting the error the
-    /// REALITY loop had already established. The contract is now that no
-    /// SoftEther or OpenVPN dial exists on that branch at all.
-    test('Android dials neither SoftEther nor OpenVPN', () {
+    /// Android's failure mode was spending the whole 100s budget on one
+    /// engine, then reporting that engine's error as if no other path
+    /// existed. VPN Gate (SoftEther) is back: it is the path that carried
+    /// real bytes on Iranian carriers, and it runs first unless this network
+    /// already proved it throttles it.
+    test('Android dials SoftEther and REALITY, never OpenVPN', () {
       final android = controller.indexOf(
-        "if (Platform.isAndroid) {\n      // Tear down any legacy SoftEther tunnel",
+        '[VpnController] Android dial order:',
       );
       final windows = controller.indexOf('if (Platform.isWindows)', android);
       expect(android, greaterThan(-1));
       expect(windows, greaterThan(android));
       final branch = controller.substring(android, windows);
       expect(branch.indexOf('_tryReality(container'), greaterThan(-1));
-      expect(branch.contains('_tryAppleSoftEther'), isFalse);
-      expect(branch.contains('SoftEtherVpn.connect'), isFalse);
+      expect(
+        branch.contains('_tryAppleSoftEther'),
+        isTrue,
+        reason: 'Android lost its VPN Gate path again',
+      );
       expect(branch.contains('openvpn'), isFalse);
       expect(
         branch.contains("'[VpnController] No tunnel on Android:"),
         isTrue,
-        reason: 'Android can still fall out of the REALITY loop unreported',
+        reason: 'Android can still fall out of both engines unreported',
       );
     });
 

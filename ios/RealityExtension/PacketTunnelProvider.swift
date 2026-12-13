@@ -12,6 +12,9 @@ import NetworkExtension
 import Network
 import XRay
 import flutter_vless
+#if canImport(flutter_vless_privacy)
+import flutter_vless_privacy
+#endif
 import Tun2SocksKit
 import os
 import Darwin

@@ -38,8 +38,8 @@ class SimpleField extends StatelessWidget {
       autocorrect: autocorrect,
       enableSuggestions: enableSuggestions,
       textCapitalization: textCapitalization,
-      style: const TextStyle(
-        color: Colors.white,
+      style: TextStyle(
+        color: s.ink,
         fontSize: 14,
         fontWeight: FontWeight.w400,
         fontFamily: 'Vazirmatn',
@@ -47,8 +47,8 @@ class SimpleField extends StatelessWidget {
       onChanged: onChanged,
       decoration: InputDecoration(
         hintText: hint,
-        hintStyle: const TextStyle(
-          color: Colors.white60,
+        hintStyle: TextStyle(
+          color: s.inkFaint,
           fontSize: 14,
           fontWeight: FontWeight.w400,
           fontFamily: 'Vazirmatn',

@@ -1,4 +1,4 @@
-# BULB VPN — Design v2 (Surfshark design language)
+# BULB VPN — VPN-first recovery, then Surfshark-language redesign
 
 Premise (confirmed by user, 2026-12-08): redo the app UI following Surfshark's
 design language, on top of the live codebase (HEAD == release == the store
@@ -74,3 +74,30 @@ Screen order: (1) Connect face [done in code this session], (2) Location sheet,
 ## Risks
 - iPhone currently unavailable to tooling (devicectl: unavailable) -> on-device gate blocked.
 - Engine blocked on Irancell may not be solvable client-side; if so, scope shrinks to UI + honest failure states.
+
+## Premises (confirmed by user, 2026-12-08)
+1. Baseline = this branch (HEAD == store build). VPN engine is off-limits; redesign sits on top.
+2. Surfshark = design language, not legal identity. Navy/teal, orb-first, location-first flow.
+3. Iranian mobile-data connectivity is the core problem; UI cannot fix it, engine + relay pool + device proof must.
+4. No "done" claims without on-device verification (iPhone via devicectl).
+
+Refused/judged: "redo from scratch on main" — would drop 43 VPN-critical commits; rejected by user instruction to keep HEAD baseline.
+
+## Decisions log
+- 2026-12-08 D1: Branch = feat/android-ir-network-reliability (not main). User approved ("all").
+- 2026-12-08 D2: Surfshark language, no trademarked assets. User approved.
+- 2026-12-08 D3: Plan-gate auto-approve given; device verification still required.
+- 2026-12-08 D4: User authorized one WIP commit to protect uncommitted work (committed as d797109).
+
+## Triage (2026-12-08, user-approved: option A)
+CEO-phase finding (independent review): on Iranian networks BOTH Wi-Fi and
+mobile data are unproven — Sorathiyas Wi-Fi showed REALITY 0/9 with zero bytes
+moved. Shipping the redesign first would polish a tunnel that does not carry
+bytes. Plan re-ordered:
+
+Phase 1 (now): VPN proof on Iranian networks
+  1. Device matrix: iPhone on Irancell LTE + home Wi-Fi; Android if reachable
+  2. Fail-closed connect semantics + verified-connected only (per docs/vpn-issues.md remediation order)
+  3. IKEv2 path (owner-endorsed): client config + server for all 4 platforms
+  4. Gate: IKEv2 connects + carries TCP bytes on Irancell, 10/10 attempts
+Phase 2: Surfshark redesign (this doc's sections 1-5) — after Phase 1 gate

@@ -3,6 +3,15 @@
 Forward-looking work after 1.1.0 (build 13). Store mechanics and the exact
 commands used for this release live in `docs/store-release-runbook.md`.
 
+## Architectural Decision Records
+
+Key decisions that frame the roadmap:
+
+- [ADR-0001: Multi-Protocol Engine Architecture](adr/0001-multiprotocol-engine-architecture.md)
+- [ADR-0002: Remove OpenVPN (AGPL-3.0 licensing conflict)](adr/0002-remove-openvpn-agpl.md)
+- [ADR-0003: Server Auto-Select and Trust Tiers](adr/0003-server-auto-select-trust-tiers.md)
+- [ADR-0004: Branding/Icon Pipeline Alignment](adr/0004-branding-icon-pipeline.md)
+
 ## 1. Finish shipping 1.1.0
 
 - **App Store.** Submitted 2026-10-28 (submission `353049b0-4a38-473f-8acc-5bad1e1b6cd7`),

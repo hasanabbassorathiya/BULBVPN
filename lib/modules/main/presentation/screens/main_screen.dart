@@ -703,6 +703,7 @@ class _MainScreenState extends ConsumerState<MainScreen>
       exitLocation: visibleExit == null
           ? (live ? 'checking exit…' : '')
           : (afterMatches ? _ipLocationLabel(afterInfo) : visibleExit.loc),
+      exitIsp: afterMatches && afterInfo != null ? afterInfo.isp : '',
       flagCode: flagCode,
       trustTier: live ? liveTier : tierServer?.trustTier,
       live: live,

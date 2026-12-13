@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:bulbvpn/modules/core/network_watch.dart';
+import 'package:bulbvpn/services/ip_who_is.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
@@ -294,17 +295,26 @@ class IpWhoNotifier extends StateNotifier<IpWhoState> {
     return null;
   }
 
+  // Delegates the HTTP fetch to the testable IpWhoIsService.
+  final _ipWhoIs = IpWhoIsService(timeout: _timeout);
+
   Future<PublicIpInfo?> _attempt({String? ip}) async {
     try {
-      final target = (ip == null || ip.isEmpty) ? _url : '$_url$ip';
-      final res = await http.get(Uri.parse(target)).timeout(_timeout);
-      if (res.statusCode == 429) {
-        debugPrint('[IpWho] rate limited (429) — backing off');
+      final info = await _ipWhoIs.fetch(ip: ip);
+      if (!info.success) {
+        // Could be a 429 or a parse failure; treat as no result.
+        debugPrint('[IpWho] lookup failed or rate limited');
         return null;
       }
-      if (res.statusCode == 200 && res.body.isNotEmpty) {
-        return PublicIpInfo.fromJson(jsonDecode(res.body));
-      }
+      return PublicIpInfo(
+        ip: info.ip,
+        country: info.country,
+        countryCode: info.countryCode,
+        region: info.region,
+        city: info.city,
+        isp: info.isp,
+        success: true,
+      );
     } catch (e) {
       debugPrint('[IpWho] lookup failed: $e');
     }

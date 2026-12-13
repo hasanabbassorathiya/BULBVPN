@@ -1,6 +1,12 @@
 import Foundation
 import Darwin
 @_exported import flutter_vless
+#if canImport(flutter_vless_privacy)
+import flutter_vless_privacy
+#endif
+#if canImport(flutter_vless_privacy)
+import flutter_vless_privacy
+#endif
 
 public struct TunnelParsedConfig: Equatable {
     public let inboundPort: Int

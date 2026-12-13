@@ -21,6 +21,7 @@ import 'package:bulbvpn/modules/core/network.dart';
 import 'package:bulbvpn/modules/core/log.dart';
 import 'package:bulbvpn/modules/core/softether_vpn.dart';
 import 'package:bulbvpn/modules/core/data_plane_probe.dart';
+import 'package:bulbvpn/modules/core/doh_resolver.dart';
 import 'package:bulbvpn/modules/core/network_identity.dart';
 import 'package:bulbvpn/modules/core/relay_memory.dart';
 import 'package:bulbvpn/modules/core/android_dial_policy.dart';
@@ -119,7 +120,7 @@ class VpnController {
   /// SoftEther's TLS 443 preflight. A TCP connect is not evidence on
   /// carriers that complete the handshake and then drop the payload, so the
   /// probe performs a full TLS handshake with a mobile-tolerant ceiling.
-  static const _softEtherProbeTimeout = Duration(seconds: 3);
+  static const _softEtherProbeTimeout = Duration(seconds: 1);
 
   /// A connected SoftEther session is measured once with this request. The
   /// native engine reports CONNECTED as soon as the SSL session is up; a

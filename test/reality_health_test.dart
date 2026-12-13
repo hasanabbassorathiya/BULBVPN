@@ -229,13 +229,15 @@ void main() {
         );
       }
     }
-    // Non-vacuity for the all-healthy bundle: the measured throughput bonus
-    // must still move the order, or the join key is silently doing nothing.
-    if (dead.isEmpty) {
-      final scored = catalog
-          .where((relay) => health.scoreFor(relay.id) != null)
-          .toList();
-      expect(scored, isNotEmpty, reason: 'no health score applies to the pool');
+    // Non-vacuity for a fresh all-healthy bundle: the measured throughput
+    // bonus must still move the order, or the join key is silently doing
+    // nothing. A sealed bundle ages past the 18-hour published bar, so its
+    // "ok" scores stop applying and there is nothing to assert here; the
+    // same check runs on a synthetic fresh payload above.
+    final scored = catalog
+        .where((relay) => health.scoreFor(relay.id) != null)
+        .toList();
+    if (dead.isEmpty && scored.isNotEmpty) {
       final fastest = scored.reduce(
         (a, b) => health.byId[a.id]!.bps >= health.byId[b.id]!.bps ? a : b,
       );

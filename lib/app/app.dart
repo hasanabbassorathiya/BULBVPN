@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:bulbvpn/shared/services/animation_service.dart';
+import 'package:bulbvpn/modules/titan/motion/motion_scope.dart';
 import 'package:bulbvpn/shared/services/vibration_service.dart';
 
 class App extends ConsumerStatefulWidget {
@@ -48,9 +49,8 @@ class _AppState extends ConsumerState<App> {
     return _VpnInitializer(
       child: MaterialApp.router(
         title: 'BULB VPN',
-        theme: SimpleTheme.dark,
-        darkTheme: SimpleTheme.dark,
-        themeMode: ThemeMode.dark,
+        theme: SimpleTheme.light,
+        themeMode: ThemeMode.light,
         routerConfig: router,
         localizationsDelegates: const [
           AppLocalizations.delegate,
@@ -69,7 +69,10 @@ class _AppState extends ConsumerState<App> {
   }
 
   Widget _appBuilder(BuildContext context, Widget? child) {
-    return child ?? const SizedBox.shrink();
+    return MotionScope(
+      forceReduced: null,
+      child: child ?? const SizedBox.shrink(),
+    );
   }
 }
 
@@ -83,9 +86,8 @@ class _StartupFrame extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      theme: SimpleTheme.dark,
-      darkTheme: SimpleTheme.dark,
-      themeMode: ThemeMode.dark,
+      theme: SimpleTheme.light,
+      themeMode: ThemeMode.light,
       home: Builder(
         builder: (context) {
           final simple = context.simple;

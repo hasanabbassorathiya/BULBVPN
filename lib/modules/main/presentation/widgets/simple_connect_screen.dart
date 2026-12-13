@@ -444,6 +444,18 @@ class _LiveCard extends StatelessWidget {
                           size: 12,
                         ),
                       ),
+                      if (state.exitIsp.isNotEmpty) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          state.exitIsp,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTextStyles.body(
+                            color: s.inkFaint,
+                            size: 11,
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),

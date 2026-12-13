@@ -4,9 +4,9 @@ import 'package:bulbvpn/core/theme/simple_colors.dart';
 
 /// The surface card that holds one face of the app.
 ///
-/// Dark mode only: surface print on near-black ground, with a hairline border
-/// and rounded corners. The sheet itself rounds its own corners; this is the
-/// card the face is printed on.
+/// Surface print on the light ground, with a hairline border and rounded
+/// corners. The sheet itself rounds its own corners; this is the card the
+/// face is printed on.
 class SimpleCard extends StatelessWidget {
   const SimpleCard({super.key, required this.child});
 

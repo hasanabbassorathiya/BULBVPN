@@ -4,13 +4,14 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart' show PlatformException;
+import 'package:flutter/services.dart' show MethodChannel, PlatformException;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_vless/flutter_vless.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:bulbvpn/modules/core/log.dart';
 import 'package:bulbvpn/modules/core/reality/reality_relay.dart';
+import 'package:bulbvpn/modules/core/doh_resolver.dart';
 import 'package:bulbvpn/modules/core/reality/relay_vault.dart';
 
 /// The Xray tunnel on Android: VLESS+REALITY from the bundled pool, or whatever
@@ -145,6 +146,7 @@ class RealityEngine {
   /// [blockedApps] is the split-tunnel deny list. The plugin cannot express an
   /// allow list, so callers must skip REALITY for that mode.
   Future<String?> start(RealityRelay relay, {List<String>? blockedApps}) async {
+    print('[RealityEngine] start() called for ${relay.displayName}');
     if (!isSupported) return 'unsupported';
     final client = await _ensureClient();
     await stop();
@@ -201,9 +203,28 @@ class RealityEngine {
       return state == null ? 'timeout' : state.name;
     }
 
-    _sessionActive = true;
-    _activeRelayId = relay.id;
-    _activeRelay = relay;
+          _sessionActive = true;
+      debugPrint('[RealityEngine] session active, binding process...');
+      _activeRelayId = relay.id;
+      _activeRelay = relay;
+      // Bind this process to the VPN network so the system resolver uses the
+      // VPN's DNS servers. On some devices (notably Samsung) netd does not
+      // pick up the VPN's DNS automatically.
+      if (Platform.isAndroid) {
+        try {
+          const channel = MethodChannel('app.bulbvpn.com/softether');
+          final bound = await channel.invokeMethod('bindProcessToVpn').timeout(
+            const Duration(seconds: 5),
+            onTimeout: () {
+              _log.addLog('[RealityEngine] bindProcessToVpn timed out');
+              return false;
+            },
+          );
+          _log.addLog('[RealityEngine] bindProcessToVpn result: $bound');
+        } catch (e) {
+          _log.addLog('[RealityEngine] bindProcessToVpn failed: $e');
+        }
+      }
     _log.addLog(
       '[RealityEngine] CONNECTED ${relay.countryCode}/${relay.endpoint} '
       'in ${watch.elapsed.inMilliseconds}ms',
@@ -325,22 +346,40 @@ class RealityEngine {
     var dnsMs = 0;
     // Resolve first so a failure is attributed to DNS instead of being
     // reported as an anonymous stall of the whole request.
+    // Use DoH (DNS over HTTPS) to bypass Samsung's broken system resolver.
+    var resolvedHost = uri.host;
     if (InternetAddress.tryParse(uri.host) == null) {
       final dns = Stopwatch()..start();
+      var systemDnsOk = false;
       try {
         await InternetAddress.lookup(uri.host).timeout(_dnsTimeout);
-      } catch (error) {
-        return _Probe(
-          ok: false,
-          ms: watch.elapsedMilliseconds,
-          bytes: 0,
-          dnsMs: dns.elapsedMilliseconds,
-          error: 'dns ${_shortError(error)}',
-        );
+        systemDnsOk = true;
+      } catch (_) {
+        systemDnsOk = false;
+      }
+      if (!systemDnsOk) {
+        // System DNS failed; try DoH through the tunnel.
+        final ips = await DohResolver.resolve(uri.host);
+        if (ips.isEmpty) {
+          return _Probe(
+            ok: false,
+            ms: watch.elapsedMilliseconds,
+            bytes: 0,
+            dnsMs: dns.elapsedMilliseconds,
+            error: 'dns TimeoutException',
+          );
+        }
+        resolvedHost = ips.first;
       }
       dnsMs = dns.elapsedMilliseconds;
     }
-    final request = await client.getUrl(uri);
+    final requestUri = (resolvedHost != uri.host)
+        ? uri.replace(host: resolvedHost)
+        : uri;
+    final request = await client.getUrl(requestUri);
+    if (resolvedHost != uri.host) {
+      request.headers.set(HttpHeaders.hostHeader, uri.host);
+    }
     request.headers.set(HttpHeaders.cacheControlHeader, 'no-store');
     request.headers.set(HttpHeaders.acceptEncodingHeader, 'identity');
     final response = await request.close();

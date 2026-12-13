@@ -15,7 +15,10 @@ class AdConfig {
   const AdConfig._();
 
   /// Compile-time kill switch for the whole ad system.
-  static const bool enabled = true;
+  ///
+  /// Ads are off by default in the privacy-first model: a VPN that shows ads
+  /// cannot claim privacy, and AdMob is unreachable in censored regions.
+  static const bool enabled = false;
 
   static const bool useTestAds = false;
 

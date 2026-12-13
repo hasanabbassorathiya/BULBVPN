@@ -16,6 +16,7 @@ class HomeViewState {
     required this.relayLabel,
     required this.exitIp,
     required this.exitLocation,
+    this.exitIsp = '',
     this.flagCode = '',
     this.trustTier,
     required this.live,
@@ -43,6 +44,7 @@ class HomeViewState {
   final String relayLabel;
   final String exitIp;
   final String exitLocation;
+  final String exitIsp;
   final String flagCode;
   final TrustTier? trustTier;
   final bool live;

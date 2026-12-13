@@ -3,7 +3,10 @@ import 'dart:io' show Platform;
 
 import 'package:bulbvpn/app/links.dart';
 import 'package:bulbvpn/core/theme/simple_colors.dart';
+import 'package:bulbvpn/modules/core/auto_connect.dart';
 import 'package:bulbvpn/modules/core/kill_switch.dart';
+import 'package:bulbvpn/modules/core/protocol_preference.dart';
+import 'package:bulbvpn/modules/core/reality/reality_engine.dart';
 import 'package:bulbvpn/modules/core/softether_vpn.dart';
 import 'package:bulbvpn/modules/core/split_tunnel.dart';
 import 'package:bulbvpn/modules/core/trust_tier.dart';
@@ -83,10 +86,31 @@ class SettingsScreen extends ConsumerWidget {
                   ],
                   SimpleTermRow(
                     title: 'Protocol',
-                    sub:
-                        'The engine negotiates the path and re-dials '
-                        'when one is blocked',
-                    value: 'AUTOMATIC',
+                    sub: ref.watch(protocolPreferenceProvider).label == 'Automatic'
+                        ? 'The engine negotiates the path and re-dials '
+                            'when one is blocked'
+                        : 'Pinned to ${ref.watch(protocolPreferenceProvider).label}',
+                    value: ref.watch(protocolPreferenceProvider).label.toUpperCase(),
+                    onTap: () => _showProtocolPicker(context, ref),
+                  ),
+                  SimpleTermRow(
+                    title: 'Auto-connect',
+                    sub: 'Connect when the app opens',
+                    value: ref.watch(autoConnectProvider) ? 'ON' : 'OFF',
+                    onTap: () => ref
+                        .read(autoConnectProvider.notifier)
+                        .setEnabled(!ref.read(autoConnectProvider)),
+                    trailing: SizedBox(
+                      width: type.px(56),
+                      height: type.px(28),
+                      child: Switch(
+                        key: const ValueKey('auto-connect'),
+                        value: ref.watch(autoConnectProvider),
+                        onChanged: (v) => ref
+                            .read(autoConnectProvider.notifier)
+                            .setEnabled(v),
+                      ),
+                    ),
                   ),
                   SimpleSection(title: 'Relays'),
                   SimpleTermRow(
@@ -133,6 +157,15 @@ class SettingsScreen extends ConsumerWidget {
                     title: 'Terms',
                     value: 'OPEN',
                     onTap: () => _openUrl(AppLinks.terms),
+                  ),
+                  SimpleTermRow(
+                    title: 'Open source licenses',
+                    sub: 'Third-party software used by BULBVPN',
+                    value: 'READ',
+                    onTap: () => showLicensePage(
+                      context: context,
+                      applicationName: 'BULBVPN',
+                    ),
                   ),
                   SimpleTermRow(
                     title: 'Connection log',
@@ -193,6 +226,62 @@ class SettingsScreen extends ConsumerWidget {
 
   static Future<void> _openUrl(String url) =>
       launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+
+  static void _showProtocolPicker(BuildContext context, WidgetRef ref) {
+    final current = ref.read(protocolPreferenceProvider);
+    showModalBottomSheet<void>(
+      context: context,
+      useSafeArea: true,
+      builder: (sheetContext) {
+        return SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+                child: Text(
+                  'Protocol',
+                  style: Theme.of(sheetContext).textTheme.titleMedium,
+                ),
+              ),
+              for (final option in PreferredProtocol.values)
+                ListTile(
+                  title: Text(option.label),
+                  subtitle: Text(
+                    option == PreferredProtocol.automatic
+                        ? 'Let the engine and relay pool decide.'
+                        : option == PreferredProtocol.reality
+                        ? 'VLESS + REALITY on port 443.'
+                        : 'SoftEther SSL-VPN.',
+                  ),
+                  trailing: current == option
+                      ? const Icon(Icons.check_rounded)
+                      : null,
+                  onTap: () {
+                    ref
+                        .read(protocolPreferenceProvider.notifier)
+                        .setPreference(option);
+                    // Pinning a transport also flips the REALITY switch so the
+                    // pool the user sees matches the protocol they chose.
+                    final enableReality =
+                        option == PreferredProtocol.reality ||
+                        option == PreferredProtocol.automatic;
+                    unawaited(
+                      ref
+                          .read(realitySettingsProvider.notifier)
+                          .setEnabled(enableReality),
+                    );
+                    Navigator.of(sheetContext).pop();
+                  },
+                ),
+              const SizedBox(height: 8),
+            ],
+          ),
+        );
+      },
+    );
+  }
 
   static Future<void> _share(BuildContext context) async {
     await Clipboard.setData(

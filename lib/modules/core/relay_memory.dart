@@ -339,21 +339,41 @@ class RelayMemory {
   /// True when [engine] failed the last [minStreak] attempts on this network
   /// within [window]. An explicit relay pick bypasses this so the user can
   /// always retry by hand.
+  /// Consecutive failures [engine] recorded on this network inside [window].
+  ///
+  /// This is the number the Android dial policy uses to shrink a blocked
+  /// engine's phase: one failure is not enough to change the order, three are.
+  static Future<int> engineFailureStreak(
+    String engine, {
+    String? network,
+    Duration window = const Duration(minutes: 20),
+  }) async {
+    final fingerprint = network ?? await NetworkIdentity.current();
+    if (!_usable(fingerprint) || engine.isEmpty) return 0;
+    final health = await _readMap(_healthKey);
+    final entry = health['$fingerprint|$engine'];
+    if (entry == null) return 0;
+    final streak = int.tryParse(entry['streak']?.toString() ?? '') ?? 0;
+    final at = int.tryParse(entry['at']?.toString() ?? '') ?? 0;
+    if (at == 0) return 0;
+    if (DateTime.now().millisecondsSinceEpoch - at > window.inMilliseconds) {
+      return 0;
+    }
+    return streak;
+  }
+
   static Future<bool> engineRecentlyFailing(
     String engine, {
     String? network,
     Duration window = const Duration(minutes: 20),
     int minStreak = 3,
   }) async {
-    final fingerprint = network ?? await NetworkIdentity.current();
-    if (!_usable(fingerprint) || engine.isEmpty) return false;
-    final health = await _readMap(_healthKey);
-    final entry = health['$fingerprint|$engine'];
-    if (entry == null) return false;
-    final streak = int.tryParse(entry['streak']?.toString() ?? '') ?? 0;
-    final at = int.tryParse(entry['at']?.toString() ?? '') ?? 0;
-    if (streak < minStreak || at == 0) return false;
-    return DateTime.now().millisecondsSinceEpoch - at <= window.inMilliseconds;
+    return await engineFailureStreak(
+          engine,
+          network: network,
+          window: window,
+        ) >=
+        minStreak;
   }
 
   /// The ClientHello shape that last carried a verified transfer on this

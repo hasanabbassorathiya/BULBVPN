@@ -67,6 +67,11 @@ app.*.map.json
 # Local release output and signing keys. Never commit these.
 /dist/
 /signing/
+# Xcode export output and packaged IPA
+/ios/.asc/
+/ios/Target Support Files/
+# Generated image drafts
+/vibe_images/
 # Local Playwright CLI snapshots (may include session URLs)
 .playwright-cli/
 
@@ -86,3 +91,4 @@ app.*.map.json
 /.impeccable/
 /android_test_01_idle.jpg
 /-
+.gbrain-source

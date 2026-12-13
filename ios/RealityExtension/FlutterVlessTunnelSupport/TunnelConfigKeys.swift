@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(flutter_vless_privacy)
+import flutter_vless_privacy
+#endif
 
 /// Go's JSON decoder matches struct fields without regard to case. Normalize
 /// policy-owned fields before reading or writing them, and reject ambiguous

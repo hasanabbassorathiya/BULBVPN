@@ -12,6 +12,9 @@
     },
     "blitz-macos" : {
       "command" : "\/Users\/macbookm1pro\/.blitz\/blitz-macos-mcp"
+    },
+    "mcp" : {
+      "url" : "https:\/\/mcp.buildtolaunch.ai\/"
     }
   }
 }
