@@ -112,15 +112,47 @@ class _NoEvents extends StatelessWidget {
     final s = context.simple;
     return Center(
       child: Padding(
-        padding: EdgeInsets.symmetric(horizontal: type.px(120)),
-        child: Text(
-          'No events yet.',
-          textAlign: TextAlign.center,
-          style: AppTextStyles.monoValue(
-            color: s.inkSoft,
-            size: type.tableRowMixed,
-            weight: FontWeight.w400,
-          ),
+        padding: EdgeInsets.symmetric(horizontal: type.px(48)),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: type.px(64),
+              height: type.px(64),
+              decoration: BoxDecoration(
+                color: s.surfaceVariant,
+                shape: BoxShape.circle,
+              ),
+              alignment: Alignment.center,
+              child: Icon(
+                Icons.receipt_long_rounded,
+                size: type.px(26),
+                color: s.inkFaint,
+              ),
+            ),
+            SizedBox(height: type.px(16)),
+            Text(
+              'Your log is quiet.',
+              textAlign: TextAlign.center,
+              style: AppTextStyles.title(
+                color: s.ink,
+                size: type.px(16),
+                weight: FontWeight.w600,
+                tracking: 0,
+              ),
+            ),
+            SizedBox(height: type.px(8)),
+            Text(
+              'Connect once and every step of that session lands here, ready '
+              'to copy if something needs a second look.',
+              textAlign: TextAlign.center,
+              style: AppTextStyles.body(
+                color: s.inkSoft,
+                size: type.tableRowMixed,
+                height: 1.4,
+              ),
+            ),
+          ],
         ),
       ),
     );

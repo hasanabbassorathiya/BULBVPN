@@ -3,6 +3,7 @@ import 'package:bulbvpn/core/theme/app_text_styles.dart';
 import 'package:bulbvpn/core/theme/simple_colors.dart';
 import 'package:bulbvpn/modules/main/presentation/widgets/server_sheet.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 
 /// The bottom bar: three destinations on the rail, then 44 px actions.
@@ -30,7 +31,8 @@ class DefyxNavBar extends StatelessWidget {
             children: [
               Expanded(
                 child: _NavDestination(
-                  icon: Icons.horizontal_rule,
+                  icon: Icons.power_settings_new_outlined,
+                  activeIcon: Icons.power_settings_new_rounded,
                   label: 'Connect',
                   active: path == DefyxVPNRoutes.main.route,
                   onTap: () => context.go(DefyxVPNRoutes.main.route),
@@ -38,7 +40,8 @@ class DefyxNavBar extends StatelessWidget {
               ),
               Expanded(
                 child: _NavDestination(
-                  icon: Icons.public,
+                  icon: Icons.public_outlined,
+                  activeIcon: Icons.public_rounded,
                   label: 'Servers',
                   active: false,
                   onTap: () => _openServers(context),
@@ -46,14 +49,15 @@ class DefyxNavBar extends StatelessWidget {
               ),
               Expanded(
                 child: _NavDestination(
-                  icon: Icons.speed,
+                  icon: Icons.speed_outlined,
+                  activeIcon: Icons.speed_rounded,
                   label: 'Speed',
                   active: path == DefyxVPNRoutes.speedTest.route,
                   onTap: () => context.go(DefyxVPNRoutes.speedTest.route),
                 ),
               ),
               _NavAction(
-                icon: Icons.tune,
+                icon: Icons.tune_rounded,
                 tooltip: 'Settings',
                 onTap: () => context.go(DefyxVPNRoutes.settings.route),
               ),
@@ -83,9 +87,13 @@ class _NavDestination extends StatelessWidget {
     required this.label,
     required this.active,
     required this.onTap,
+    this.activeIcon,
   });
 
+  /// Outline weight when the tab rests, filled weight when it is the tab the
+  /// user is on. Shape carries the state, not only color.
   final IconData icon;
+  final IconData? activeIcon;
   final String label;
   final bool active;
   final VoidCallback onTap;
@@ -98,11 +106,18 @@ class _NavDestination extends StatelessWidget {
       button: true,
       selected: active,
       child: InkWell(
-        onTap: onTap,
+        onTap: () {
+          HapticFeedback.selectionClick();
+          onTap();
+        },
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(icon, size: 20, color: color),
+            Icon(
+              active ? (activeIcon ?? icon) : icon,
+              size: 20,
+              color: color,
+            ),
             const SizedBox(height: 4),
             AnimatedContainer(
               duration: const Duration(milliseconds: 180),
@@ -146,7 +161,10 @@ class _NavAction extends StatelessWidget {
       width: 44,
       height: 44,
       child: IconButton(
-        onPressed: onTap,
+        onPressed: () {
+          HapticFeedback.selectionClick();
+          onTap();
+        },
         padding: EdgeInsets.zero,
         tooltip: tooltip,
         icon: Icon(icon, size: 20, color: context.simple.inkSoft),

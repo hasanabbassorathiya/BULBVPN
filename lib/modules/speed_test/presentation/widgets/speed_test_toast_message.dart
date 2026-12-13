@@ -22,7 +22,7 @@ class SpeedTestToastMessage extends StatelessWidget {
         children: [
           Padding(
             padding: const EdgeInsets.only(top: 1),
-            child: Icon(Icons.error_outline, size: 16, color: s.error),
+            child: Icon(Icons.error_rounded, size: 16, color: s.error),
           ),
           const SizedBox(width: 10),
           Expanded(

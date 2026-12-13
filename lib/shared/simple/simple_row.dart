@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'package:bulbvpn/core/theme/app_text_styles.dart';
 import 'package:bulbvpn/core/theme/simple_colors.dart';
@@ -68,13 +69,26 @@ class SimpleRow extends StatelessWidget {
     }
 
     return InkWell(
-      onTap: onTap,
+      onTap: onTap == null
+          ? null
+          : () {
+              // A row that changes the selected relay is a choice, so it
+              // answers with the selection tick rather than a full impact.
+              HapticFeedback.selectionClick();
+              onTap!();
+            },
       borderRadius: BorderRadius.circular(10),
-      child: Container(
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.easeOutCubic,
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         decoration: BoxDecoration(
           color: selected ? s.surfaceVariant : s.surface,
           borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: selected ? s.accent : Colors.transparent,
+            width: 1,
+          ),
         ),
         child: Row(
           children: [
@@ -262,7 +276,10 @@ class _SwitchRow extends StatelessWidget {
               child: Switch(
                 key: toggleKey,
                 value: on,
-                onChanged: onChanged,
+                onChanged: (value) {
+                  HapticFeedback.selectionClick();
+                  onChanged(value);
+                },
               ),
             ),
           ],

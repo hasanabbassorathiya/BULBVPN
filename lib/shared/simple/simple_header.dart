@@ -39,7 +39,7 @@ class SimpleHeader extends StatelessWidget {
                 borderRadius: BorderRadius.circular(8),
                 child: const Padding(
                   padding: EdgeInsets.all(8),
-                  child: Icon(Icons.chevron_left, size: 20),
+                  child: Icon(Icons.chevron_left_rounded, size: 20),
                 ),
               ),
               const SizedBox(width: 12),

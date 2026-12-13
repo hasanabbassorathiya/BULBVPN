@@ -15,18 +15,22 @@ import 'package:bulbvpn/modules/core/softether_vpn.dart';
 import 'package:bulbvpn/modules/core/split_tunnel.dart';
 import 'package:bulbvpn/modules/core/trust_tier.dart';
 import 'package:bulbvpn/modules/core/tunnel_liveness.dart';
+import 'package:bulbvpn/modules/core/auto_connect.dart';
 import 'package:bulbvpn/modules/core/vpn_controller.dart';
 import 'package:bulbvpn/modules/core/vpn_server.dart';
 import 'package:bulbvpn/modules/core/vpn_service.dart';
 import 'package:bulbvpn/modules/core/vpn_session_store.dart';
+import 'package:bulbvpn/modules/core/vpngate_relay.dart';
 import 'package:bulbvpn/modules/main/application/server_ping_provider.dart';
 import 'package:bulbvpn/modules/main/presentation/widgets/home_composition.dart';
 import 'package:bulbvpn/modules/main/presentation/widgets/simple_connect_screen.dart';
 import 'package:bulbvpn/modules/main/presentation/widgets/server_sheet.dart';
+import 'package:bulbvpn/modules/main/presentation/widgets/vpngate_sheet.dart';
 import 'package:bulbvpn/modules/monetization/ad_banner.dart';
 import 'package:bulbvpn/modules/monetization/ad_config.dart';
 import 'package:bulbvpn/modules/monetization/ads_remote_config.dart';
 import 'package:bulbvpn/modules/monetization/premium.dart';
+import 'package:bulbvpn/modules/monetization/trial_prompt.dart';
 import 'package:bulbvpn/shared/air/air_phase.dart';
 import 'package:bulbvpn/shared/air/air_phase_map.dart';
 import 'package:bulbvpn/shared/providers/connection_state_provider.dart';
@@ -55,6 +59,7 @@ class _MainScreenState extends ConsumerState<MainScreen>
   Timer? _ticker;
 
   DateTime? _connectedAt;
+  String? _shownExitIp;
   int? _prevByteIn;
   int? _prevByteUp;
   String _sessionLabel = '00:00:00';
@@ -138,6 +143,13 @@ class _MainScreenState extends ConsumerState<MainScreen>
       if (picked != null) _applyServerConfig(picked);
       await _restoreLiveTunnel();
       await _connectIfLaunchRequested();
+      // Auto-connect: if enabled and nothing is live, start a tunnel.
+      if (ref.read(autoConnectProvider) &&
+          ref.read(connectionStateProvider).status ==
+              ConnectionStatus.disconnected) {
+        log.addLog('[MainScreen] Auto-connect enabled; connecting');
+        await _onConnectPressed();
+      }
     } catch (e, stackTrace) {
       log.addLog('[MainScreen] VPN Controller init error: $e');
       log.addLog('[MainScreen] Stack trace: $stackTrace');
@@ -447,6 +459,27 @@ class _MainScreenState extends ConsumerState<MainScreen>
     await _onConnectPressed();
   }
 
+  /// The moment of value: the tunnel just came up for the first time.
+  /// Premium state may still be loading, so wait briefly for RevenueCat to
+  /// settle before deciding to show the trial prompt.
+  Future<void> _maybePromptTrial() async {
+    for (var i = 0; i < 5; i++) {
+      final premium = ref.read(premiumProvider);
+      if (premium.isSettled) {
+        // Prompt only when the paywall can actually sell a trial. Otherwise
+        // the user lands on a screen that says the store is not connected.
+        if (!premium.isActive &&
+            premium.isConfigured &&
+            premium.hasProducts) {
+          await maybeShowTrialPrompt(context);
+        }
+        return;
+      }
+      await Future<void>.delayed(const Duration(seconds: 2));
+      if (!mounted) return;
+    }
+  }
+
   Future<void> _onConnectPressed() async {
     log.addLog('[MainScreen] Orb pressed');
     if (_vpnController == null) {
@@ -476,6 +509,26 @@ class _MainScreenState extends ConsumerState<MainScreen>
         : '${parts.join(', ')} · ${info.isp}';
   }
 
+  void _openVpnGate() {
+    final selected = ref.read(selectedServerProvider)?.ip ==
+        VpnGateRelay.featured.ip;
+    showVpnGateSheet(
+      context,
+      onConnectInApp: _connectVpnGate,
+      onSelectInApp: _selectVpnGate,
+      selected: selected,
+    );
+  }
+
+  void _selectVpnGate() {
+    ref.read(selectedServerProvider.notifier).state = VpnGateRelay.featured;
+  }
+
+  void _connectVpnGate() {
+    ref.read(selectedServerProvider.notifier).state = VpnGateRelay.featured;
+    _onConnectPressed();
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = ref.watch(connectionStateProvider);
@@ -501,6 +554,12 @@ class _MainScreenState extends ConsumerState<MainScreen>
         exitIp != null && exitIp.ip.isNotEmpty && exitIp.ip != beforeIp
         ? exitIp
         : null;
+    // Evidence trail for the row the user sees: log it once per value so a
+    // stale pre-tunnel address cannot hide behind an unlogged build.
+    if (visibleExit != null && visibleExit.ip != _shownExitIp) {
+      _shownExitIp = visibleExit.ip;
+      log.addLog('[MainScreen] Showing exit IP ${visibleExit.ip}');
+    }
     final ipWho = ref.watch(ipWhoProvider);
     final status = cs.status;
     final live = status == ConnectionStatus.connected;
@@ -540,9 +599,11 @@ class _MainScreenState extends ConsumerState<MainScreen>
         _connectedAt ??= DateTime.now();
         _prevByteIn = null;
         _prevByteUp = null;
+        unawaited(_maybePromptTrial());
       } else if (prev == ConnectionStatus.connected &&
           next != ConnectionStatus.connected) {
         _connectedAt = null;
+        _shownExitIp = null;
         _prevByteIn = null;
         _prevByteUp = null;
         setState(() {
@@ -589,7 +650,11 @@ class _MainScreenState extends ConsumerState<MainScreen>
     final relayLabel = live
         ? (connectedRelay?.displayName ?? 'Connected relay')
         : (selected?.publicLabel ??
-              (fastest != null ? 'Auto · ${fastest.publicLabel}' : 'Auto'));
+              (fastest != null
+                  ? 'Auto · ${fastest.publicLabel}'
+                  // The catalog is still loading. Saying "Auto" with no relay
+                  // behind it reads like a setting; this reads like work.
+                  : 'Finding a fast relay…'));
     final connectedServer = live
         ? _serverForDial(connectedRelay?.dial, catalog)
         : null;
@@ -606,15 +671,14 @@ class _MainScreenState extends ConsumerState<MainScreen>
     final detail = switch (status) {
       ConnectionStatus.disconnected => 'Ready when you are.',
       ConnectionStatus.loading => 'Getting ready…',
-      ConnectionStatus.connecting =>
-        'Connecting — this can take up to a minute.',
+      ConnectionStatus.connecting => 'Finding a fast path…',
       ConnectionStatus.analyzing => 'Almost there…',
       ConnectionStatus.connected =>
         proofFresh
             ? "You're protected"
             : allowOnly
             ? 'Protected · selected apps only'
-            : 'Almost there…',
+            : 'Checking your traffic…',
       ConnectionStatus.disconnecting => 'Disconnecting…',
       ConnectionStatus.error =>
         cs.errorDetail ?? "Couldn't connect on this network. Try again.",
@@ -662,6 +726,7 @@ class _MainScreenState extends ConsumerState<MainScreen>
       state: state,
       onConnect: _onConnectPressed,
       onOpenRelays: () => showServerSheet(context),
+      onOpenVpnGate: _openVpnGate,
       banner: sponsored,
     );
   }

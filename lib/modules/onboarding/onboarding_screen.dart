@@ -3,14 +3,23 @@ import 'dart:async';
 import 'package:bulbvpn/core/theme/app_text_styles.dart';
 import 'package:bulbvpn/core/theme/simple_colors.dart';
 import 'package:bulbvpn/modules/core/vpn_controller.dart';
+import 'package:bulbvpn/modules/titan/motion/motion_scope.dart';
+import 'package:bulbvpn/modules/titan/motion/motion_tokens.dart';
+import 'package:bulbvpn/shared/simple/pressable.dart';
 import 'package:bulbvpn/shared/simple/simple_key.dart';
 import 'package:bulbvpn/shared/providers/connection_state_provider.dart';
+import 'package:bulbvpn/shared/widgets/staggered_in.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 /// First-run tour after the clickwrap: what the app does, why relays differ,
-/// and what the one permission actually grants. No screenshots, no dots.
+/// and what the one permission actually grants.
+///
+/// Each frame arrives with its own short entrance (seal, title, body, key) so
+/// the eye is led down the page instead of shown a finished poster. A skip key
+/// is always one tap away: a tour the user cannot leave is friction, not care.
 class OnboardingScreen extends ConsumerStatefulWidget {
   const OnboardingScreen({super.key});
 
@@ -21,26 +30,26 @@ class OnboardingScreen extends ConsumerStatefulWidget {
 class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   static const _frames = <_OnboardingFrame>[
     _OnboardingFrame(
-      title: 'Your path, prepared.',
+      title: 'A faster first tap.',
       body:
-          'BULBVPN measures working relays before you tap, so the first byte '
-          'arrives sooner.',
+          'BULBVPN tests working relays before you tap, so your first '
+          'connection lands sooner.',
       action: 'Continue',
     ),
     _OnboardingFrame(
-      title: 'Every network is different.',
+      title: 'One relay never fits every network.',
       body:
-          'Relays that work on one carrier fail on another. The app remembers '
-          'per network and switches when the path changes.',
+          'Some relays work on Wi-Fi and fail on mobile data. The app '
+          'remembers what worked here and starts there next time.',
       action: 'Continue',
     ),
     _OnboardingFrame(
-      title: 'One permission.',
+      title: 'One permission. That is all.',
       body:
           'The VPN permission lets BULBVPN carry your traffic. It cannot see '
-          'your screen, messages, or files.',
-      action: 'Allow VPN',
-      secondary: 'Not now',
+          'your screen, your messages, or your files.',
+      action: 'Turn on VPN',
+      secondary: 'Later',
     ),
   ];
 
@@ -59,7 +68,10 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       return;
     }
     _controller.nextPage(
-      duration: const Duration(milliseconds: 320),
+      duration: TitanMotion.scale(
+        context,
+        const Duration(milliseconds: 320),
+      ),
       curve: Curves.fastOutSlowIn,
     );
   }
@@ -76,9 +88,15 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     context.go('/main');
   }
 
+  void _skip() {
+    HapticFeedback.selectionClick();
+    context.go('/main');
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = context.simple;
+    final last = _index == _frames.length - 1;
     return Scaffold(
       backgroundColor: s.background,
       body: SafeArea(
@@ -90,20 +108,55 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
               color: s.connected,
               track: s.hairline,
             ),
+            SizedBox(
+              height: 44,
+              child: Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: AnimatedOpacity(
+                  duration: TitanMotion.scale(
+                    context,
+                    TitanMotion.fast,
+                  ),
+                  opacity: last ? 0 : 1,
+                  child: IgnorePointer(
+                    ignoring: last,
+                    child: Pressable(
+                      onTap: _skip,
+                      haptic: PressHaptic.selection,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 22,
+                          vertical: 10,
+                        ),
+                        child: Text(
+                          'Skip',
+                          style: AppTextStyles.body(
+                            color: s.inkSoft,
+                            size: 14,
+                            weight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
             Expanded(
               child: PageView.builder(
                 controller: _controller,
                 itemCount: _frames.length,
-                onPageChanged: (page) => setState(() => _index = page),
+                onPageChanged: (page) {
+                  HapticFeedback.selectionClick();
+                  setState(() => _index = page);
+                },
                 itemBuilder: (context, page) {
                   final frame = _frames[page];
-                  final last = page == _frames.length - 1;
+                  final isLast = page == _frames.length - 1;
                   return _Frame(
                     frame: frame,
-                    onPrimary: last ? _allowVpn : _next,
-                    onSecondary: last
-                        ? () => context.go('/main')
-                        : null,
+                    onPrimary: isLast ? _allowVpn : _next,
+                    onSecondary: isLast ? () => context.go('/main') : null,
                   );
                 },
               ),
@@ -111,7 +164,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
             Padding(
               padding: const EdgeInsets.fromLTRB(24, 8, 24, 20),
               child: Text(
-                'Bootstrap relays are not private. You can import your own '
+                'Community relays are not private. You can import your own '
                 'server later.',
                 textAlign: TextAlign.center,
                 style: AppTextStyles.label(
@@ -162,65 +215,145 @@ class _Frame extends StatelessWidget {
           child: ConstrainedBox(
             constraints: BoxConstraints(minHeight: constraints.maxHeight),
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(24, 24, 24, 24),
+              padding: const EdgeInsets.fromLTRB(24, 4, 24, 24),
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  IgnorePointer(
+                  StaggeredIn(
+                    delayMs: 0,
+                    offset: 10,
                     child: ExcludeSemantics(
-                      child: Icon(
-                        Icons.vpn_key,
-                        size: 64,
-                        color: s.connected,
-                      ),
+                      child: _Seal(color: s.connected, surface: s.surface),
                     ),
                   ),
-                  const SizedBox(height: 28),
-                  Text(
-                    frame.title,
-                    style: AppTextStyles.display(
-                      color: s.ink,
-                      size: 30,
-                      weight: FontWeight.w600,
+                  const SizedBox(height: 26),
+                  StaggeredIn(
+                    delayMs: 60,
+                    child: Text(
+                      frame.title,
+                      style: AppTextStyles.display(
+                        color: s.ink,
+                        size: 30,
+                        weight: FontWeight.w600,
+                      ),
                     ),
                   ),
                   const SizedBox(height: 12),
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 420),
-                    child: Text(
-                      frame.body,
-                      style: AppTextStyles.body(
-                        color: s.inkSoft,
-                        size: 15,
-                        height: 1.5,
+                  StaggeredIn(
+                    delayMs: 110,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 420),
+                      child: Text(
+                        frame.body,
+                        style: AppTextStyles.body(
+                          color: s.inkSoft,
+                          size: 15,
+                          height: 1.5,
+                        ),
                       ),
                     ),
                   ),
                   const SizedBox(height: 28),
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 420),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        SimpleKey(
-                          emphasis: true,
-                          label: frame.action,
-                          onTap: onPrimary,
-                        ),
-                        if (onSecondary != null) ...[
-                          const SizedBox(height: 8),
+                  StaggeredIn(
+                    delayMs: 160,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 420),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
                           SimpleKey(
-                            label: frame.secondary!,
-                            onTap: onSecondary,
+                            emphasis: true,
+                            label: frame.action,
+                            onTap: onPrimary,
                           ),
+                          if (onSecondary != null) ...[
+                            const SizedBox(height: 8),
+                            SimpleKey(
+                              label: frame.secondary!,
+                              onTap: onSecondary,
+                            ),
+                          ],
                         ],
-                      ],
+                      ),
                     ),
                   ),
                 ],
               ),
             ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// The one mark on a tour frame: a bulb cut into a ring that breathes slowly.
+/// It is the same shape the home orb uses, so the first screen already teaches
+/// the object the user will press.
+class _Seal extends StatefulWidget {
+  const _Seal({required this.color, required this.surface});
+
+  final Color color;
+  final Color surface;
+
+  @override
+  State<_Seal> createState() => _SealState();
+}
+
+class _SealState extends State<_Seal> with SingleTickerProviderStateMixin {
+  late final AnimationController _breathe = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 2400),
+  )..repeat(reverse: true);
+
+  @override
+  void dispose() {
+    _breathe.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final reduce = MotionScope.reducedOf(context);
+    return AnimatedBuilder(
+      animation: _breathe,
+      builder: (context, _) {
+        final t = reduce ? 0.0 : Curves.easeInOut.transform(_breathe.value);
+        return SizedBox(
+          width: 84,
+          height: 84,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              Container(
+                width: 84,
+                height: 84,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: widget.color.withValues(alpha: 0.10 + 0.16 * t),
+                    width: 2,
+                  ),
+                ),
+              ),
+              Transform.scale(
+                scale: 0.96 + 0.04 * t,
+                child: Container(
+                  width: 64,
+                  height: 64,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: widget.color,
+                  ),
+                  child: const Icon(
+                    Icons.power_settings_new_rounded,
+                    size: 30,
+                    color: Color(0xFF032B2B),
+                  ),
+                ),
+              ),
+            ],
           ),
         );
       },
@@ -242,11 +375,14 @@ class _Progress extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return TweenAnimationBuilder<double>(
-      tween: Tween(begin: 0, end: fraction),
-      duration: const Duration(milliseconds: 220),
+      tween: Tween(begin: 0, end: fraction.clamp(0.0, 1.0)),
+      duration: TitanMotion.scale(
+        context,
+        const Duration(milliseconds: 260),
+      ),
       curve: Curves.easeOut,
       builder: (context, value, _) => SizedBox(
-        height: 1,
+        height: 2,
         child: Stack(
           children: [
             Positioned.fill(child: ColoredBox(color: track)),
@@ -255,7 +391,10 @@ class _Progress extends StatelessWidget {
               child: FractionallySizedBox(
                 widthFactor: value,
                 heightFactor: 1,
-                child: ColoredBox(color: color),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(color: color),
+                  child: const SizedBox.expand(),
+                ),
               ),
             ),
           ],

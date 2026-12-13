@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
@@ -28,6 +29,7 @@ import 'package:bulbvpn/shared/simple/simple_note.dart';
 import 'package:bulbvpn/shared/simple/simple_row.dart';
 import 'package:bulbvpn/shared/simple/simple_section.dart';
 import 'package:bulbvpn/shared/simple/simple_type.dart';
+import 'package:bulbvpn/shared/widgets/staggered_in.dart';
 
 /// Currently picked server (null = auto / test config).
 final selectedServerProvider = StateProvider<VpnServer?>((ref) => null);
@@ -177,6 +179,7 @@ class _ServerSheetState extends ConsumerState<ServerSheet> {
                 child: serversAsync.when(
                   loading: () => _SlipSkeletons(type: type),
                   error: (e, _) => _SheetMessage(
+                    icon: Icons.cloud_off_rounded,
                     title: 'Catalog unavailable',
                     detail: 'Check the connection and try again.',
                     actionLabel: 'RETRY',
@@ -207,10 +210,10 @@ class _ServerSheetState extends ConsumerState<ServerSheet> {
 
     if (servers.isEmpty && realityRelays.isEmpty) {
       return _SheetMessage(
-        title: 'No relays loaded',
+        icon: Icons.cloud_off_rounded,
+        title: 'No relays loaded yet',
         detail:
-            'The catalog did not reach this network. Pull down to load it '
-            'again.',
+            'The list did not reach this network. Pull down to load it again.',
         onRefresh: _reloadCatalog,
       );
     }
@@ -243,8 +246,9 @@ class _ServerSheetState extends ConsumerState<ServerSheet> {
                     .toList());
     if (matching.isEmpty && matchingReality.isEmpty) {
       return _SheetMessage(
+        icon: Icons.search_off_rounded,
         title: 'No servers match',
-        detail: 'Try another country.',
+        detail: 'Try another country, or clear the search.',
       );
     }
 
@@ -310,9 +314,11 @@ class _ServerSheetState extends ConsumerState<ServerSheet> {
         itemCount: entries.length,
         itemBuilder: (context, i) {
           final entry = entries[i];
-          return KeyedSubtree(
-            key: ValueKey(entry.entryKey),
-            child: switch (entry) {
+          return StaggeredIn(
+            delayMs: i < 8 ? i * 40 : 0,
+            child: KeyedSubtree(
+              key: ValueKey(entry.entryKey),
+              child: switch (entry) {
               _RealitySwitchEntry(:final enabled) => SimpleRow(
                 code: 'VLESS',
                 title: 'TLS + REALITY',
@@ -398,7 +404,8 @@ class _ServerSheetState extends ConsumerState<ServerSheet> {
                 selected?.ip == server.ip,
               ),
             },
-          );
+          ),
+        );
         },
       ),
     );
@@ -524,6 +531,7 @@ class _ServerSheetState extends ConsumerState<ServerSheet> {
   }
 
   void _pick(VpnServer server, VpnServer? selected) {
+    HapticFeedback.selectionClick();
     final notifier = ref.read(selectedServerProvider.notifier);
     // Tapping the current pick returns to auto.
     notifier.state = selected?.ip == server.ip ? null : server;
@@ -536,6 +544,7 @@ class _ServerSheetState extends ConsumerState<ServerSheet> {
   }
 
   void _pickReality(String? relayId) {
+    HapticFeedback.selectionClick();
     final reality = ref.read(realitySettingsProvider.notifier);
     unawaited(reality.select(relayId));
     ref.read(selectedServerProvider.notifier).state = null;
@@ -782,6 +791,7 @@ class _SheetMessage extends StatelessWidget {
   const _SheetMessage({
     required this.title,
     required this.detail,
+    this.icon = Icons.wifi_off_rounded,
     this.actionLabel,
     this.onAction,
     this.onRefresh,
@@ -789,6 +799,10 @@ class _SheetMessage extends StatelessWidget {
 
   final String title;
   final String detail;
+
+  /// The mark above the message. An empty state needs a shape, not just a
+  /// sentence, so the eye finds the spot before it reads why it is empty.
+  final IconData icon;
   final String? actionLabel;
   final VoidCallback? onAction;
   final Future<void> Function()? onRefresh;
@@ -803,6 +817,19 @@ class _SheetMessage extends StatelessWidget {
         vertical: 64,
       ),
       children: [
+        Center(
+          child: Container(
+            width: 64,
+            height: 64,
+            decoration: BoxDecoration(
+              color: s.surfaceVariant,
+              shape: BoxShape.circle,
+            ),
+            alignment: Alignment.center,
+            child: Icon(icon, size: 26, color: s.inkFaint),
+          ),
+        ),
+        const SizedBox(height: 20),
         Text(
           title,
           textAlign: TextAlign.center,

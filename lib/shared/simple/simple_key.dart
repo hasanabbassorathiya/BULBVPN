@@ -2,8 +2,13 @@ import 'package:flutter/material.dart';
 
 import 'package:bulbvpn/core/theme/app_text_styles.dart';
 import 'package:bulbvpn/core/theme/simple_colors.dart';
+import 'package:bulbvpn/shared/simple/pressable.dart';
 
 /// The one key a face has left: a single action button.
+///
+/// The key is its own material, not a themed Material button, so the press
+/// reads the same on every platform: the plate shrinks slightly and a light
+/// haptic confirms the tap before the screen changes.
 class SimpleKey extends StatelessWidget {
   const SimpleKey({
     super.key,
@@ -29,43 +34,45 @@ class SimpleKey extends StatelessWidget {
         ? (enabled ? s.connectedInk : s.inkFaint)
         : (enabled ? s.ink : s.inkFaint);
 
-    return SizedBox(
-      height: 48,
-      child: ElevatedButton(
-        onPressed: enabled ? onTap : null,
-        style: ElevatedButton.styleFrom(
-          backgroundColor: color,
-          foregroundColor: textColor,
-          elevation: 0,
-          padding: const EdgeInsets.symmetric(horizontal: 24),
-          shape: RoundedRectangleBorder(
+    return Pressable(
+      onTap: onTap,
+      haptic: PressHaptic.light,
+      pressedScale: 0.96,
+      child: SizedBox(
+        height: 48,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: color,
             borderRadius: BorderRadius.circular(24),
           ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            if (busy) ...[
-              SizedBox(
-                width: 18,
-                height: 18,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  valueColor: AlwaysStoppedAnimation<Color>(textColor),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                if (busy) ...[
+                  SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      valueColor: AlwaysStoppedAnimation<Color>(textColor),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                ],
+                Text(
+                  label,
+                  style: AppTextStyles.body(
+                    color: textColor,
+                    size: 15,
+                    weight: FontWeight.w700,
+                  ),
                 ),
-              ),
-              const SizedBox(width: 10),
-            ],
-            Text(
-              label,
-              style: AppTextStyles.body(
-                color: textColor,
-                size: 15,
-                weight: FontWeight.w700,
-              ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );

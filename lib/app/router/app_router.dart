@@ -80,6 +80,35 @@ Widget _buildSlideTransition(
   );
 }
 
+/// A quiet rise into the first screens.
+///
+/// Splash, clickwrap and the tour are a sequence the user reads, not tabs they
+/// switch, so they cross-fade and lift a few pixels instead of sliding like a
+/// pushed page.
+CustomTransitionPage<void> _createFadePage(Widget child, LocalKey key) {
+  return CustomTransitionPage<void>(
+    key: key,
+    child: child,
+    transitionDuration: const Duration(milliseconds: 320),
+    reverseTransitionDuration: const Duration(milliseconds: 220),
+    transitionsBuilder: (context, animation, secondaryAnimation, child) {
+      final reduce = MediaQuery.disableAnimationsOf(context);
+      final curve = CurvedAnimation(
+        parent: animation,
+        curve: Curves.easeOutCubic,
+      );
+      final lifted = Tween<Offset>(
+        begin: reduce ? Offset.zero : const Offset(0, 0.02),
+        end: Offset.zero,
+      ).animate(curve);
+      return FadeTransition(
+        opacity: reduce ? const AlwaysStoppedAnimation(1) : curve,
+        child: SlideTransition(position: lifted, child: child),
+      );
+    },
+  );
+}
+
 CustomTransitionPage<void> _createPageAnimation(
   Widget child,
   LocalKey key,
@@ -116,15 +145,18 @@ final routerProvider = Provider<GoRouter>((ref) {
     routes: [
       GoRoute(
         path: DefyxVPNRoutes.splash.route,
-        builder: (context, state) => const SplashScreen(),
+        pageBuilder: (context, state) =>
+            _createFadePage(const SplashScreen(), state.pageKey),
       ),
       GoRoute(
         path: DefyxVPNRoutes.legal.route,
-        builder: (context, state) => const LegalScreen(),
+        pageBuilder: (context, state) =>
+            _createFadePage(const LegalScreen(), state.pageKey),
       ),
       GoRoute(
         path: DefyxVPNRoutes.onboarding.route,
-        builder: (context, state) => const OnboardingScreen(),
+        pageBuilder: (context, state) =>
+            _createFadePage(const OnboardingScreen(), state.pageKey),
       ),
       ShellRoute(
         builder: (context, state, child) {

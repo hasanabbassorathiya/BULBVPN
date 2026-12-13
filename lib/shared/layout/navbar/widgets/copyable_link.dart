@@ -49,7 +49,7 @@ class _CopyableLinkState extends State<CopyableLink> {
             ),
             const SizedBox(width: 10),
             Icon(
-              _copied ? Icons.check : Icons.content_copy,
+              _copied ? Icons.check_rounded : Icons.content_copy_rounded,
               size: 16,
               color: _copied ? s.connectedInk : s.inkSoft,
             ),

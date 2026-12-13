@@ -127,7 +127,7 @@ class _PremiumScreenState extends ConsumerState<PremiumScreen> {
                       IconButton(
                         tooltip: 'Back',
                         onPressed: () => Navigator.of(context).maybePop(),
-                        icon: const Icon(Icons.arrow_back),
+                        icon: const Icon(Icons.arrow_back_rounded),
                       ),
                       const SizedBox(width: 4),
                       Text(
@@ -152,9 +152,9 @@ class _PremiumScreenState extends ConsumerState<PremiumScreen> {
                       ),
                       const SizedBox(height: 10),
                       Text(
-                        'The VPN stays free. Premium removes ads and puts the '
-                        'fastest, least-crowded relays at the front of every '
-                        'connection.',
+                        'The VPN stays free. Premium adds a 7-day free trial, then '
+                        'unlocks every country, priority relays, and multi-device '
+                        'use. No ads, ever.',
                         style: AppTextStyles.body(color: s.inkSoft, size: 14),
                       ),
                       const SizedBox(height: 24),
@@ -267,7 +267,7 @@ class _PremiumScreenState extends ConsumerState<PremiumScreen> {
   Widget _feature(String title, SimpleColors s) {
     return SimpleTermRow(
       title: title,
-      trailing: Icon(Icons.check, size: 18, color: s.connectedInk),
+      trailing: Icon(Icons.check_rounded, size: 18, color: s.connectedInk),
     );
   }
 
