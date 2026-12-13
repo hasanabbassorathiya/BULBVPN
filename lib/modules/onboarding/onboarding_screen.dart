@@ -349,7 +349,7 @@ class _SealState extends State<_Seal> with SingleTickerProviderStateMixin {
                   child: const Icon(
                     Icons.power_settings_new_rounded,
                     size: 30,
-                    color: Color(0xFF032B2B),
+                    color: Color(0xFF00211F),
                   ),
                 ),
               ),

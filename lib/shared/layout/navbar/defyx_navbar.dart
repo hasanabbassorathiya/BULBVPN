@@ -6,8 +6,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 
-/// The bottom bar: three destinations on the rail, then 44 px actions.
-/// A single hairline separates it from the field; there is no floating pill.
+/// The bottom bar: three destinations on the rail, then a 44 px action.
+/// A hairline separates it from the field; the live tab carries a teal mark.
 class DefyxNavBar extends StatelessWidget {
   const DefyxNavBar({super.key});
 
@@ -101,7 +101,7 @@ class _NavDestination extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = context.simple;
-    final color = active ? s.ink : s.inkSoft;
+    final color = active ? s.accent : s.inkFaint;
     return Semantics(
       button: true,
       selected: active,

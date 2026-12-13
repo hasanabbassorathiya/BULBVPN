@@ -131,6 +131,16 @@ class VpnController {
   static const _throughputProbeDeadline = Duration(seconds: 8);
   static const _throughputHealthyBytes = 24 * 1024;
 
+  /// Small lookups tried when the bulk host refuses through a community
+  /// relay. A session can forward a 300-byte JSON answer while the 64 KiB
+  /// download from one CDN host stalls, and the old gate threw that working
+  /// tunnel away as if it carried nothing.
+  static const _smallProbeUrls = <String>[
+    'https://ipwho.is/',
+    'https://1.1.1.1/cdn-cgi/trace',
+  ];
+  static const _smallProbeDeadline = Duration(seconds: 5);
+
   /// Steady-state proof that the session still carries traffic.
   ///
   /// Every engine reports "connected" from its handshake. A relay or carrier
@@ -2324,10 +2334,24 @@ class VpnController {
       return;
     }
     final watch = Stopwatch()..start();
-    final bytes = await _downloadThroughTunnel(
+    var bytes = await _downloadThroughTunnel(
       _throughputProbeBytes,
       _throughputProbeDeadline,
     );
+    // Nothing from the bulk host is not the same as nothing through the
+    // tunnel. Ask a small lookup before naming the relay dead.
+    var smallProof = false;
+    if (bytes == 0) {
+      final fallback = await _smallBodyThroughTunnel(_smallProbeDeadline);
+      if (fallback > 0) {
+        smallProof = true;
+        bytes = fallback;
+        _log.addLog(
+          '[VpnController] Bulk probe empty; a small lookup answered through '
+          '${relay.endpoint} — the tunnel does forward',
+        );
+      }
+    }
     if (bytes < 0) {
       _log.addLog(
         '[VpnController] Throughput probe host returned an error; '
@@ -2356,6 +2380,24 @@ class VpnController {
     }
     final bps = (bytes * 1000) ~/ elapsedMs;
     final network = await _networkForMemory();
+    if (smallProof) {
+      // A lookup body proves the data path, not the speed. Do not write a
+      // throughput figure for it; claim the session and let the watchdog
+      // measure again on the next interval.
+      await RelayMemory.recordEngineOutcome(engine, true, network: network);
+      _container?.read(dataProofProvider.notifier).state = DataProofState(
+        at: DateTime.now(),
+        engine: engine,
+        bytesPerSecond: 0,
+      );
+      await _claimTunnelUp(
+        connectionNotifier,
+        container,
+        engine,
+        holdEngine: holdEngine,
+      );
+      return;
+    }
     await RelayMemory.recordThroughput(relay.dial, bps, network: network);
     _log.addLog(
       '[VpnController] Throughput after connect: ${bytes ~/ 1024} KiB in '
@@ -2468,7 +2510,27 @@ class VpnController {
   /// received before [maxBytes] or [deadline], whichever comes first; zero is
   /// the correct answer for a tunnel that forwards nothing. -1 means the probe
   /// host itself answered with an error, which says nothing about the relay.
-  Future<int> _downloadThroughTunnel(int maxBytes, Duration deadline) async {
+  /// Reads a small body through the tunnel from the first host that answers.
+  ///
+  /// Returns the bytes received, or 0 when every host failed. Used only after
+  /// the bulk probe came back empty: it answers "does this relay forward
+  /// payload at all?", which is a different question from "how fast is it?".
+  Future<int> _smallBodyThroughTunnel(Duration deadline) async {
+    final end = DateTime.now().add(deadline);
+    for (final url in _smallProbeUrls) {
+      final left = end.difference(DateTime.now());
+      if (left <= Duration.zero) break;
+      final bytes = await _downloadThroughTunnel(2048, left, url: url);
+      if (bytes > 0) return bytes;
+    }
+    return 0;
+  }
+
+  Future<int> _downloadThroughTunnel(
+    int maxBytes,
+    Duration deadline, {
+    String url = _throughputProbeUrl,
+  }) async {
     final client = HttpClient()..connectionTimeout = deadline;
     var received = 0;
     final done = Completer<int>();
@@ -2478,7 +2540,7 @@ class VpnController {
     });
     unawaited(() async {
       try {
-        final request = await client.getUrl(Uri.parse(_throughputProbeUrl));
+        final request = await client.getUrl(Uri.parse(url));
         request.headers.set(HttpHeaders.cacheControlHeader, 'no-store');
         final response = await request.close();
         if (response.statusCode != HttpStatus.ok) {

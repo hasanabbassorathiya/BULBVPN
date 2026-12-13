@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:bulbvpn/shared/providers/connection_state_provider.dart' as conn;
-import 'package:bulbvpn/shared/simple/simple_card.dart';
 
 import '../widgets/speed_test_header.dart';
 import '../widgets/speed_test_toast_message.dart';
@@ -49,7 +48,8 @@ class _SpeedTestScreenState extends ConsumerState<SpeedTestScreen> {
 
     final tunnelLive =
         connectionState.status == conn.ConnectionStatus.connected;
-    final failed = state.errorMessage != null && state.step == SpeedTestStep.ready;
+    final failed =
+        state.errorMessage != null && state.step == SpeedTestStep.ready;
 
     return SafeArea(
       child: Align(
@@ -58,41 +58,37 @@ class _SpeedTestScreenState extends ConsumerState<SpeedTestScreen> {
           constraints: const BoxConstraints(maxWidth: 560),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 20),
-            child: SimpleCard(
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      const SizedBox(height: 28),
-                      SpeedTestHeader(
-                        step: state.step,
-                        hasResult: state.testCompleted,
-                      ),
-                      Expanded(
-                        child: SpeedTestView(
-                          state: state,
-                          samples: _samples,
-                          tunnelLive: tunnelLive,
-                          onStart: () => ref
-                              .read(speedTestProvider.notifier)
-                              .startTest(),
-                        ),
-                      ),
-                    ],
-                  ),
-                  if (failed)
-                    Positioned(
-                      left: 0,
-                      right: 0,
-                      bottom: 110,
-                      child: SpeedTestToastMessage(
-                        message: state.errorMessage!,
+            child: Stack(
+              children: [
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const SizedBox(height: 18),
+                    SpeedTestHeader(
+                      step: state.step,
+                      hasResult: state.testCompleted,
+                    ),
+                    Expanded(
+                      child: SpeedTestView(
+                        state: state,
+                        samples: _samples,
+                        tunnelLive: tunnelLive,
+                        onStart: () =>
+                            ref.read(speedTestProvider.notifier).startTest(),
                       ),
                     ),
-                ],
-              ),
+                  ],
+                ),
+                if (failed)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 24,
+                    child: SpeedTestToastMessage(
+                      message: state.errorMessage!,
+                    ),
+                  ),
+              ],
             ),
           ),
         ),

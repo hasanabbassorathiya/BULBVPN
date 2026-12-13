@@ -2,12 +2,12 @@ import 'package:bulbvpn/core/theme/app_text_styles.dart';
 import 'package:bulbvpn/core/theme/simple_colors.dart';
 import 'package:bulbvpn/modules/speed_test/application/speed_test_provider.dart';
 import 'package:bulbvpn/modules/speed_test/models/speed_test_result.dart';
+import 'package:bulbvpn/modules/speed_test/presentation/widgets/speed_gauge.dart';
 import 'package:bulbvpn/modules/speed_test/presentation/widgets/speed_metrics_row.dart';
-import 'package:bulbvpn/modules/speed_test/presentation/widgets/speed_waveform.dart';
-import 'package:bulbvpn/shared/simple/simple_key.dart';
 import 'package:flutter/material.dart';
 
-/// The whole measurement surface: one waveform, three figures, one control.
+/// The measurement surface: one dial, three readings, one key. Nothing else
+/// earns a pixel while a test runs.
 class SpeedTestView extends StatelessWidget {
   const SpeedTestView({
     super.key,
@@ -36,58 +36,97 @@ class SpeedTestView extends StatelessWidget {
     final upload = step == SpeedTestStep.upload && state.currentSpeed > 0
         ? state.currentSpeed
         : state.result.uploadSpeed;
-    final liveValue = running
+    final live = running || step == SpeedTestStep.loading
         ? state.currentSpeed
-        : (state.testCompleted ? state.result.downloadSpeed : 0.0);
+        : download;
 
-    final waveState = switch (step) {
-      SpeedTestStep.download || SpeedTestStep.upload => WaveState.running,
-      SpeedTestStep.loading => WaveState.idle,
+    final gaugeState = switch (step) {
+      SpeedTestStep.download ||
+      SpeedTestStep.upload ||
+      SpeedTestStep.loading => GaugeState.running,
       SpeedTestStep.ready =>
         state.errorMessage != null || state.hadError
-            ? WaveState.error
+            ? GaugeState.error
             : state.testCompleted
-            ? WaveState.done
-            : WaveState.idle,
+            ? GaugeState.done
+            : GaugeState.idle,
     };
 
-    final label = running
-        ? 'Testing…'
-        : state.testCompleted
-        ? 'Test again'
-        : 'Start test';
+    final caption = switch (step) {
+      SpeedTestStep.loading => 'Finding a nearby server',
+      SpeedTestStep.download => 'Download',
+      SpeedTestStep.upload => 'Upload',
+      SpeedTestStep.ready => state.testCompleted
+          ? (tunnelLive ? 'Through the tunnel' : 'Direct, tunnel off')
+          : (tunnelLive ? 'Through the tunnel' : 'Direct, tunnel off'),
+    };
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.only(top: 24, bottom: 120),
+      padding: const EdgeInsets.only(top: 8, bottom: 24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          SpeedWaveform(
-            samples: samples,
-            state: waveState,
-            liveValue: liveValue,
-            note: tunnelLive
-                ? 'Through the tunnel'
-                : 'Direct measurement — tunnel is off',
+          Center(
+            child: SpeedGauge(
+              value: live,
+              state: gaugeState,
+              onStart: running || waiting ? null : onStart,
+              caption: caption,
+              centreLabel: running || waiting
+                  ? '…'
+                  : state.testCompleted
+                  ? 'AGAIN'
+                  : 'GO',
+              busy: waiting,
+            ),
           ),
-          const SizedBox(height: 28),
+          const SizedBox(height: 6),
           SpeedMetricsRow(
             download: download,
             upload: upload,
             ping: state.result.ping,
           ),
-          const SizedBox(height: 28),
-          SimpleKey(
-            emphasis: true,
-            label: label,
-            onTap: running || waiting ? null : onStart,
+          const SizedBox(height: 14),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            decoration: BoxDecoration(
+              color: s.surface.withValues(alpha: 0.6),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: s.hairline),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  tunnelLive
+                      ? Icons.shield_rounded
+                      : Icons.shield_outlined,
+                  size: 16,
+                  color: tunnelLive ? s.connected : s.inkFaint,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    tunnelLive
+                        ? 'This reading crosses the VPN tunnel. It shows the '
+                              'speed your apps get.'
+                        : 'The tunnel is off. This reading shows the raw '
+                              'network speed.',
+                    style: AppTextStyles.body(
+                      color: s.inkSoft,
+                      size: 11.5,
+                      height: 1.35,
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
           if (waiting) ...[
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
             Text(
               'Waiting for a usable network before measuring.',
               textAlign: TextAlign.center,
-              style: AppTextStyles.monoValue(color: s.inkSoft, size: 11),
+              style: AppTextStyles.body(color: s.inkFaint, size: 11),
             ),
           ],
         ],

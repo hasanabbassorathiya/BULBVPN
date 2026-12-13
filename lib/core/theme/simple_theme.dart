@@ -4,10 +4,7 @@ import 'package:flutter/services.dart';
 import 'simple_colors.dart';
 
 class SimpleTheme {
-  static ThemeData get dark => _build(SimpleColors.dark);
-
-  static ThemeData get lightTheme => dark;
-  static ThemeData get darkTheme => dark;
+  static ThemeData get light => _build(SimpleColors.light);
 
   static ThemeData _build(SimpleColors c) {
     final scheme = ColorScheme(
@@ -52,10 +49,10 @@ class SimpleTheme {
         elevation: 0,
         scrolledUnderElevation: 0,
         systemOverlayStyle: SystemUiOverlayStyle.light,
-        titleTextStyle: const TextStyle(
+        titleTextStyle: TextStyle(
           fontSize: 19,
           fontWeight: FontWeight.w600,
-          color: Colors.white,
+          color: c.ink,
         ),
         iconTheme: IconThemeData(color: c.ink, size: 22),
       ),
@@ -69,9 +66,10 @@ class SimpleTheme {
         backgroundColor: c.surface,
         surfaceTintColor: Colors.transparent,
         modalBackgroundColor: c.surface,
-        modalBarrierColor: c.ink.withValues(alpha: 0.4),
+        modalBarrierColor: Colors.black.withValues(alpha: 0.6),
+        dragHandleColor: c.hairline,
         shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
         ),
       ),
       dialogTheme: DialogThemeData(
@@ -95,8 +93,8 @@ class SimpleTheme {
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: c.surfaceVariant,
-        hintStyle: const TextStyle(
-          color: Colors.white70,
+        hintStyle: TextStyle(
+          color: c.inkFaint,
           fontSize: 14,
           fontWeight: FontWeight.w400,
         ),

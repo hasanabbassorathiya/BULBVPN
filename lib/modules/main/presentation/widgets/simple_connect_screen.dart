@@ -5,29 +5,18 @@ import 'package:bulbvpn/core/theme/app_text_styles.dart';
 import 'package:bulbvpn/core/theme/simple_colors.dart';
 import 'package:bulbvpn/modules/core/trust_tier.dart';
 import 'package:bulbvpn/modules/main/presentation/widgets/home_composition.dart';
+import 'package:bulbvpn/modules/titan/motion/motion_tokens.dart';
 import 'package:bulbvpn/shared/air/air_phase.dart';
 import 'package:bulbvpn/shared/simple/connect_orb.dart';
 import 'package:bulbvpn/shared/simple/pressable.dart';
-import 'package:bulbvpn/shared/widgets/staggered_in.dart';
-import 'package:bulbvpn/modules/titan/motion/motion_tokens.dart';
-import 'package:bulbvpn/modules/titan/presentation/widgets/server_row.dart';
-import 'package:bulbvpn/modules/titan/titan_phase.dart';
 
-TitanPhase _titanPhase(AirPhase phase) => switch (phase) {
-  AirPhase.idle => TitanPhase.idle,
-  AirPhase.preparing => TitanPhase.preparing,
-  AirPhase.connecting => TitanPhase.dialing,
-  AirPhase.verifying => TitanPhase.verifying,
-  AirPhase.connected => TitanPhase.connected,
-  AirPhase.closing => TitanPhase.degraded,
-  AirPhase.failed => TitanPhase.error,
-  AirPhase.offline => TitanPhase.offline,
-};
-
-/// Surfshark grammar: one word, one orb, one location. Nothing else earns
-/// its pixels on the home face. The metrics, exit and protocol rows below the
-/// orb are the proof that the tunnel is carrying traffic, animated in only
-/// while a session is live so the idle face stays quiet.
+/// The home face.
+///
+/// Grammar borrowed from the large consumer VPNs: a navy ground with a light
+/// wash at the top, the product wordmark and one account button, a single big
+/// disc for the only action that matters, and below it the location card the
+/// user changes most often. Live figures appear only while a session carries
+/// traffic, so the idle face has nothing on it that could be stale.
 class SimpleConnectScreen extends StatelessWidget {
   const SimpleConnectScreen({
     super.key,
@@ -48,489 +37,341 @@ class SimpleConnectScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = context.simple;
     final live = state.live;
+    final busy =
+        state.phase == AirPhase.preparing ||
+        state.phase == AirPhase.connecting ||
+        state.phase == AirPhase.verifying;
 
-    final title = _titanPhase(state.phase).word;
-    final action = switch (state.phase) {
-      AirPhase.connected => 'Disconnect',
+    final title = switch (state.phase) {
+      AirPhase.connected => 'Connected',
+      AirPhase.preparing => 'Getting ready',
+      AirPhase.connecting => 'Connecting',
+      AirPhase.verifying => 'Checking the tunnel',
       AirPhase.closing => 'Disconnecting',
-      AirPhase.preparing || AirPhase.connecting || AirPhase.verifying =>
-        'Cancel',
-      _ => 'Quick Connect',
+      AirPhase.failed => 'Not connected',
+      AirPhase.offline => 'You are offline',
+      AirPhase.idle => 'Not connected',
+    };
+
+    final action = switch (state.phase) {
+      AirPhase.connected => 'Tap to disconnect',
+      AirPhase.closing => 'Please wait…',
+      AirPhase.preparing ||
+      AirPhase.connecting ||
+      AirPhase.verifying => 'Tap to cancel',
+      _ => 'Tap to connect',
     };
 
     return Scaffold(
       backgroundColor: s.background,
-      body: SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _Header(simple: s),
-            Expanded(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  AnimatedSwitcher(
-                    duration: TitanMotion.scale(
-                      context,
-                      const Duration(milliseconds: 260),
-                    ),
-                    transitionBuilder: (child, anim) => FadeTransition(
-                      opacity: anim,
-                      child: SlideTransition(
-                        position: Tween<Offset>(
-                          begin: const Offset(0, 0.06),
-                          end: Offset.zero,
-                        ).animate(anim),
-                        child: child,
-                      ),
-                    ),
-                    child: Text(
-                      title,
-                      key: ValueKey(title),
-                      style: AppTextStyles.display(
-                        color: live ? s.connected : s.ink,
-                        size: 40,
-                        weight: FontWeight.w800,
-                        tracking: -0.8,
-                      ),
-                      textAlign: TextAlign.center,
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 40),
-                    child: Text(
-                      state.statusDetail,
-                      style: AppTextStyles.body(
-                        color: !live && state.phase.isFault
-                            ? s.error
-                            : s.inkSoft,
-                        size: 15,
-                        height: 1.35,
-                      ),
-                      textAlign: TextAlign.center,
-                    ),
-                  ),
-                  const SizedBox(height: 34),
-                  ConnectOrb(
-                    phase: state.phase,
-                    live: live,
-                    busy: state.connectStage != null,
-                    onTap: state.phase != AirPhase.closing ? onConnect : null,
-                  ),
-                  const SizedBox(height: 26),
-                  Text(
-                    action,
-                    style: AppTextStyles.title(
-                      color: s.ink,
-                      size: 17,
-                      weight: FontWeight.w600,
-                      tracking: 0.1,
-                    ),
-                  ),
-                  const SizedBox(height: 26),
-                  StaggeredIn(
-                    delayMs: 60,
-                    child: _LocationPill(
-                      label: state.relayLabel,
-                      flagCode: state.flagCode,
-                      onTap: onOpenRelays,
-                    ),
-                  ),
-                  if (onOpenVpnGate != null) ...[
-                    const SizedBox(height: 10),
-                    ServerRow(
-                      code: 'JP',
-                      title: 'VPN Gate · Japan',
-                      subtitle:
-                          'Community relay — L2TP setup & SoftEther connect',
-                      trustTier: TrustTier.bootstrap,
-                      onTap: onOpenVpnGate,
-                    ),
-                  ],
-                  const SizedBox(height: 18),
-                  AnimatedSwitcher(
-                    duration: TitanMotion.scale(
-                      context,
-                      const Duration(milliseconds: 320),
-                    ),
-                    child: live
-                        ? _LiveDetails(state: state)
-                        : const SizedBox.shrink(key: ValueKey('idle')),
-                  ),
-                ],
-              ),
-            ),
-            if (live)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(Icons.timer_rounded, size: 15, color: s.inkFaint),
-                    const SizedBox(width: 6),
-                    Text(
-                      state.clockLabel,
-                      style: AppTextStyles.monoValue(
-                        color: s.inkSoft,
-                        size: 15,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            if (banner != null) banner!,
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _LiveDetails extends StatelessWidget {
-  const _LiveDetails({required this.state});
-
-  final HomeViewState state;
-
-  @override
-  Widget build(BuildContext context) {
-    final notPrivate = state.trustTier == null || !state.trustTier!.isPrivate;
-    return Padding(
-      key: const ValueKey('live'),
-      padding: const EdgeInsets.symmetric(horizontal: 28),
-      child: Column(
-        children: [
-          _MetricsRow(
-            ping: state.pingLabel,
-            down: state.downLabel,
-            up: state.upLabel,
-          ),
-          const SizedBox(height: 12),
-          _ProtocolRow(protocol: state.protocolLabel, notPrivate: notPrivate),
-          const SizedBox(height: 12),
-          _ExitRow(
-            ip: state.exitIp,
-            location: state.exitLocation,
-            proven: state.proven,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _MetricsRow extends StatelessWidget {
-  const _MetricsRow({
-    required this.ping,
-    required this.down,
-    required this.up,
-  });
-
-  final String ping;
-  final String down;
-  final String up;
-
-  @override
-  Widget build(BuildContext context) {
-    final s = context.simple;
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
-      decoration: BoxDecoration(
-        color: s.surface,
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Row(
-        children: [
-          _MetricCell(label: 'PING', value: ping, unit: 'ms', color: s.ink),
-          _divider(s),
-          _MetricCell(
-            label: 'DOWN',
-            value: down,
-            unit: 'KB/s',
-            color: s.connected,
-          ),
-          _divider(s),
-          _MetricCell(label: 'UP', value: up, unit: 'KB/s', color: s.accent),
-        ],
-      ),
-    );
-  }
-
-  Widget _divider(SimpleColors s) => Container(
-        width: 1,
-        height: 36,
-        color: s.hairline,
-        margin: const EdgeInsets.symmetric(horizontal: 4),
-      );
-}
-
-class _MetricCell extends StatelessWidget {
-  const _MetricCell({
-    required this.label,
-    required this.value,
-    required this.unit,
-    required this.color,
-  });
-
-  final String label;
-  final String value;
-  final String unit;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    final s = context.simple;
-    return Expanded(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            label,
-            style: AppTextStyles.label(color: s.inkFaint, size: 10),
-          ),
-          const SizedBox(height: 4),
-          AnimatedSwitcher(
-            duration: const Duration(milliseconds: 200),
-            child: Text(
-              value,
-              key: ValueKey(value),
-              style: AppTextStyles.display(
-                color: color,
-                size: 22,
-                weight: FontWeight.w700,
-              ),
-            ),
-          ),
-          Text(
-            unit,
-            style: AppTextStyles.body(color: s.inkFaint, size: 11),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ProtocolRow extends StatelessWidget {
-  const _ProtocolRow({required this.protocol, required this.notPrivate});
-
-  final String protocol;
-  final bool notPrivate;
-
-  @override
-  Widget build(BuildContext context) {
-    final s = context.simple;
-    return Row(
-      children: [
-        Text(
-          protocol,
-          style: AppTextStyles.body(
-            color: s.ink,
-            size: 14,
-            weight: FontWeight.w600,
+      body: Container(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [s.backgroundTop, s.background],
+            stops: const [0.0, 0.55],
           ),
         ),
-        const Spacer(),
-        if (notPrivate)
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-            decoration: BoxDecoration(
-              color: s.error.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(999),
-            ),
-            child: Text(
-              'NOT PRIVATE',
-              style: AppTextStyles.label(color: s.error, size: 10),
-            ),
-          ),
-      ],
-    );
-  }
-}
-
-class _ExitRow extends StatelessWidget {
-  const _ExitRow({
-    required this.ip,
-    required this.location,
-    required this.proven,
-  });
-
-  final String ip;
-  final String location;
-  final bool proven;
-
-  @override
-  Widget build(BuildContext context) {
-    final s = context.simple;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      decoration: BoxDecoration(
-        color: s.surface,
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  ip.isEmpty ? '—' : ip,
-                  style: AppTextStyles.monoValue(color: s.ink, size: 14),
+        child: SafeArea(
+          bottom: false,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _Header(simple: s, live: live),
+              Expanded(
+                child: SingleChildScrollView(
+                  physics: const ClampingScrollPhysics(),
+                  padding: const EdgeInsets.only(bottom: 16),
+                  child: Column(
+                    children: [
+                      const SizedBox(height: 12),
+                      _StatusPill(live: live, busy: busy, phase: state.phase),
+                      const SizedBox(height: 6),
+                      ConnectOrb(
+                        phase: state.phase,
+                        live: live,
+                        busy: busy,
+                        onTap: state.phase != AirPhase.closing
+                            ? onConnect
+                            : null,
+                      ),
+                      const SizedBox(height: 4),
+                      AnimatedSwitcher(
+                        duration: TitanMotion.scale(
+                          context,
+                          const Duration(milliseconds: 240),
+                        ),
+                        transitionBuilder: (child, anim) => FadeTransition(
+                          opacity: anim,
+                          child: ScaleTransition(
+                            scale: Tween<double>(begin: 0.96, end: 1)
+                                .animate(anim),
+                            child: child,
+                          ),
+                        ),
+                        child: Text(
+                          title,
+                          key: ValueKey(title),
+                          style: AppTextStyles.display(
+                            color: live ? s.connected : s.ink,
+                            size: 34,
+                            weight: FontWeight.w800,
+                            tracking: -0.8,
+                          ),
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 38),
+                        child: Text(
+                          state.statusDetail,
+                          style: AppTextStyles.body(
+                            color: state.phase.isFault && !live
+                                ? s.error
+                                : s.inkSoft,
+                            size: 14,
+                            height: 1.35,
+                          ),
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        action,
+                        style: AppTextStyles.label(
+                          color: s.inkFaint,
+                          size: 10.5,
+                        ),
+                      ),
+                      const SizedBox(height: 20),
+                      _LocationCard(
+                        label: state.relayLabel,
+                        flagCode: state.flagCode,
+                        live: live,
+                        onTap: onOpenRelays,
+                      ),
+                      const SizedBox(height: 12),
+                      AnimatedSize(
+                        duration: const Duration(milliseconds: 260),
+                        curve: Curves.easeOutCubic,
+                        alignment: Alignment.topCenter,
+                        child: live
+                            ? _LiveCard(state: state)
+                            : const SizedBox(width: double.infinity),
+                      ),
+                      if (onOpenVpnGate != null && !live) ...[
+                        const SizedBox(height: 12),
+                        _GateRow(onTap: onOpenVpnGate!),
+                      ],
+                    ],
+                  ),
                 ),
-                const SizedBox(height: 2),
-                Text(
-                  location.isEmpty
-                      ? (proven ? 'Exit verified' : 'checking exit…')
-                      : location,
-                  style: AppTextStyles.body(color: s.inkSoft, size: 12),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
-            ),
+              ),
+              if (banner != null) banner!,
+            ],
           ),
-          IconButton(
-            icon: Icon(Icons.copy_rounded, size: 18, color: s.inkSoft),
-            onPressed: ip.isEmpty
-                ? null
-                : () {
-                    HapticFeedback.lightImpact();
-                    Clipboard.setData(ClipboardData(text: ip));
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Address copied')),
-                    );
-                  },
-            tooltip: 'Copy IP',
-          ),
-          Icon(Icons.refresh_rounded, size: 18, color: s.inkFaint),
-        ],
+        ),
       ),
     );
   }
 }
 
 class _Header extends StatelessWidget {
-  const _Header({required this.simple});
+  const _Header({required this.simple, required this.live});
 
   final SimpleColors simple;
+  final bool live;
 
   @override
   Widget build(BuildContext context) {
     final s = simple;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(22, 16, 22, 0),
+      padding: const EdgeInsets.fromLTRB(20, 10, 16, 0),
       child: Row(
         children: [
+          Container(
+            width: 30,
+            height: 30,
+            decoration: BoxDecoration(
+              color: s.accent.withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Icon(Icons.bolt_rounded, size: 20, color: s.accent),
+          ),
+          const SizedBox(width: 10),
           Text(
             'BULB',
             style: AppTextStyles.display(
               color: s.ink,
-              size: 17,
+              size: 18,
               weight: FontWeight.w800,
-              tracking: 3.2,
+              tracking: 1.4,
             ),
           ),
           Text(
             'VPN',
             style: AppTextStyles.display(
               color: s.accent,
-              size: 17,
+              size: 18,
               weight: FontWeight.w800,
-              tracking: 3.2,
+              tracking: 1.4,
             ),
           ),
           const Spacer(),
-          Icon(Icons.shield_rounded, size: 20, color: s.inkFaint),
+          // One status line only. A pill here repeated the word under it.
+          Icon(
+            live ? Icons.shield_rounded : Icons.shield_outlined,
+            size: 22,
+            color: live ? s.connected : s.inkFaint,
+          ),
         ],
       ),
     );
   }
 }
 
-class _LocationPill extends StatelessWidget {
-  const _LocationPill({
+class _StatusPill extends StatelessWidget {
+  const _StatusPill({
+    required this.live,
+    required this.busy,
+    required this.phase,
+  });
+
+  final bool live;
+  final bool busy;
+  final AirPhase phase;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.simple;
+    final color = live ? s.connected : (busy ? s.accent : s.inkFaint);
+    final text = live
+        ? 'SECURE CONNECTION'
+        : busy
+        ? 'NEGOTIATING'
+        : phase == AirPhase.offline
+        ? 'NO NETWORK'
+        : 'NOT PROTECTED';
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Container(
+          width: 6,
+          height: 6,
+          decoration: BoxDecoration(shape: BoxShape.circle, color: color),
+        ),
+        const SizedBox(width: 8),
+        Text(
+          text,
+          style: AppTextStyles.label(color: color, size: 10, tracking: 1.2),
+        ),
+      ],
+    );
+  }
+}
+
+class _LocationCard extends StatelessWidget {
+  const _LocationCard({
     required this.label,
     required this.flagCode,
+    required this.live,
     required this.onTap,
   });
 
   final String label;
   final String flagCode;
+  final bool live;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final s = context.simple;
-    return Semantics(
-      button: true,
-      label: 'Location: $label. Tap to change.',
-      child: Pressable(
-        onTap: onTap,
-        haptic: PressHaptic.selection,
-        child: Container(
-          width: double.infinity,
-          constraints: const BoxConstraints(minHeight: 64),
-          margin: const EdgeInsets.symmetric(horizontal: 28),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-          decoration: BoxDecoration(
-            color: s.surface,
-            borderRadius: BorderRadius.circular(16),
-          ),
-          child: Row(
-            children: [
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: s.surfaceVariant,
-                  shape: BoxShape.circle,
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 18),
+      child: Semantics(
+        button: true,
+        label: 'Location: $label. Tap to change.',
+        child: Pressable(
+          onTap: onTap,
+          haptic: PressHaptic.selection,
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 68),
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+            decoration: BoxDecoration(
+              color: s.surface,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: s.hairline),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    color: s.surfaceVariant,
+                    shape: BoxShape.circle,
+                  ),
+                  alignment: Alignment.center,
+                  child: flagCode.length == 2
+                      ? Text(
+                          _flagEmoji(flagCode),
+                          style: const TextStyle(fontSize: 22),
+                        )
+                      : Icon(
+                          Icons.bolt_rounded,
+                          size: 22,
+                          color: s.accent,
+                        ),
                 ),
-                alignment: Alignment.center,
-                child: flagCode.length == 2
-                    ? Text(
-                        _flagEmoji(flagCode),
-                        style: const TextStyle(fontSize: 20),
-                      )
-                    : Icon(
-                        Icons.public_rounded,
-                        size: 20,
-                        color: s.inkSoft,
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Row(
+                        children: [
+                          Text(
+                            live ? 'YOUR LOCATION' : 'FASTEST LOCATION',
+                            style: AppTextStyles.label(
+                              color: s.inkFaint,
+                              size: 9,
+                              tracking: 1.1,
+                            ),
+                          ),
+                          if (live) ...[
+                            const SizedBox(width: 6),
+                            Icon(
+                              Icons.lock_rounded,
+                              size: 10,
+                              color: s.connected,
+                            ),
+                          ],
+                        ],
                       ),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      label,
-                      style: AppTextStyles.body(
-                        color: s.ink,
-                        size: 16,
-                        weight: FontWeight.w600,
+                      const SizedBox(height: 2),
+                      Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTextStyles.body(
+                          color: s.ink,
+                          size: 15.5,
+                          weight: FontWeight.w700,
+                        ),
                       ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    Text(
-                      'Tap to change location',
-                      style: AppTextStyles.body(
-                        color: s.inkFaint,
-                        size: 12,
-                      ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-              Icon(
-                Icons.chevron_right_rounded,
-                size: 22,
-                color: s.inkSoft,
-              ),
-            ],
+                Icon(
+                  Icons.unfold_more_rounded,
+                  size: 20,
+                  color: s.inkFaint,
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -543,5 +384,239 @@ class _LocationPill extends StatelessWidget {
     final b = code.toUpperCase().codeUnitAt(1) - 65;
     if (a < 0 || a > 25 || b < 0 || b > 25) return '';
     return String.fromCharCodes([base + a, base + b]);
+  }
+}
+
+class _LiveCard extends StatelessWidget {
+  const _LiveCard({required this.state});
+
+  final HomeViewState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.simple;
+    final notPrivate = state.trustTier == null || !state.trustTier!.isPrivate;
+    final connection = state.exitLocation.isEmpty
+        ? state.protocolLabel
+        : state.exitLocation;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 18),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
+        decoration: BoxDecoration(
+          color: s.surface,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: s.hairline),
+        ),
+        child: Column(
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        'YOUR IP',
+                        style: AppTextStyles.label(
+                          color: s.inkFaint,
+                          size: 9,
+                          tracking: 1.1,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        state.exitIp.isEmpty ? '—' : state.exitIp,
+                        style: AppTextStyles.monoValue(
+                          color: s.ink,
+                          size: 16,
+                          weight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        connection,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTextStyles.body(
+                          color: s.inkSoft,
+                          size: 12,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  onPressed: state.exitIp.isEmpty
+                      ? null
+                      : () {
+                          HapticFeedback.lightImpact();
+                          Clipboard.setData(ClipboardData(text: state.exitIp));
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('Address copied')),
+                          );
+                        },
+                  tooltip: 'Copy IP',
+                  icon: Icon(
+                    Icons.content_copy_rounded,
+                    size: 17,
+                    color: s.inkSoft,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Divider(height: 1, color: s.hairline),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                _Stat(label: 'PING', value: state.pingLabel, unit: 'ms'),
+                // The rate label already carries its unit ("3.2 Mbps"), so
+                // no second unit line here.
+                _Stat(
+                  label: 'DOWN',
+                  value: state.downLabel,
+                  unit: '',
+                  color: s.connected,
+                ),
+                _Stat(
+                  label: 'UP',
+                  value: state.upLabel,
+                  unit: '',
+                  color: s.accent,
+                ),
+                _Stat(label: 'TIME', value: state.clockLabel, unit: ''),
+              ],
+            ),
+            if (notPrivate) ...[
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Icon(Icons.info_outline_rounded, size: 13, color: s.error),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      'Community relay. Traffic is encrypted but this exit is '
+                      'operated by a volunteer.',
+                      style: AppTextStyles.body(color: s.inkSoft, size: 11.5),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Stat extends StatelessWidget {
+  const _Stat({
+    required this.label,
+    required this.value,
+    required this.unit,
+    this.color,
+  });
+
+  final String label;
+  final String value;
+  final String unit;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.simple;
+    return Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.clip,
+            style: AppTextStyles.label(color: s.inkFaint, size: 8.5),
+          ),
+          const SizedBox(height: 3),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              value,
+              maxLines: 1,
+              style: AppTextStyles.monoValue(
+                color: color ?? s.ink,
+                size: 14,
+                weight: FontWeight.w600,
+              ),
+            ),
+          ),
+          // The unit sits on its own line: "39 KB/s" inside a quarter of the
+          // card ran into the next figure and the four readings collided.
+          Text(
+            unit,
+            maxLines: 1,
+            style: AppTextStyles.body(color: s.inkFaint, size: 9.5),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _GateRow extends StatelessWidget {
+  const _GateRow({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.simple;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 18),
+      child: Pressable(
+        onTap: onTap,
+        haptic: PressHaptic.selection,
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+          decoration: BoxDecoration(
+            color: Colors.transparent,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: s.hairline),
+          ),
+          child: Row(
+            children: [
+              Icon(Icons.public_rounded, size: 18, color: s.inkSoft),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'VPN Gate · Japan',
+                      style: AppTextStyles.body(
+                        color: s.inkSoft,
+                        size: 13.5,
+                        weight: FontWeight.w600,
+                      ),
+                    ),
+                    Text(
+                      'Community relays · SoftEther',
+                      style: AppTextStyles.body(
+                        color: s.inkFaint,
+                        size: 11,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(Icons.chevron_right_rounded, size: 20, color: s.inkFaint),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }

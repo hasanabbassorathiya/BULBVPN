@@ -1836,3 +1836,67 @@ app no longer has.
 **Not proven here.** The request is proven up to the platform channel. Whether
 the phone's native SoftEther client completes the hub handshake and forwards
 bytes needs a device; no test in this repository can run that layer.
+
+---
+
+## 2026-12-13 — Android emulator: a relay connects, and where it stopped
+
+Run on the `aafaq_pixel8` emulator (API arm64, `-gpu swiftshader_indirect`)
+with the debug APK from `feat/titan-rebuild`. Host exit IP was
+`192.228.119.22` (AE / Dubai, M247), measured with `curl https://ipwho.is/`.
+
+**The app never started (found and fixed first).** `main()` awaited
+`dotenv.load()` before `runApp`. `.env` is gitignored, so Flutter leaves it out
+of the APK, `load()` throws `FileNotFoundError`, `main` aborts and the process
+sat on the native launch window forever. Every install from a clean checkout
+had this. The load is now wrapped; an empty map falls back to build-time keys.
+
+**The launch window was light.** `splash_color` was `#E9F0EC` in both themes
+and the iOS `LaunchBackground` was near-white. Both are now `#0A1523`.
+
+**SoftEther did connect.** Log, first relay:
+
+```
+DHCP: Your IP 10.211.1.211 / Router 10.211.254.254
+assigned 10.211.1.211/16
+FdAdapter swapped rx_fd 185 -> 188
+session up tun=10.211.1.211 effective=115.179.206.241
+result ok=true detail=10.211.1.211
+```
+
+The app then refused to claim it. Its one proof was a 64 KiB download from
+`speed.cloudflare.com`, which returned 0 bytes through that relay, so
+`_verifyTunnelThroughput` logged "carried only 0 KiB; switching" and tore the
+tunnel down. Two things show that call was wrong:
+
+- The library was carrying packets (`DIAG dl=0.2Mbps(62p)`).
+- `ipwho.is` answered through the tunnel with `186.247.39.73`, an address that
+  is not the host's. The exit IP did change.
+
+**Fix.** When the bulk probe returns 0, the controller now asks a small lookup
+(`ipwho.is`, then `1.1.1.1/cdn-cgi/trace`). A body received through the tunnel
+proves the data path. It claims the session, records no throughput figure (a
+300-byte answer says nothing about speed) and lets the watchdog measure again
+on its next interval.
+
+**Result after the fix.** With the SoftEther streak spent, the dial policy put
+REALITY first. A real connect:
+
+```
+REALITY dial 152.53.239.182 (DE) hello chrome attempt 1/12
+RealityEngine CONNECTED DE/152.53.239.182 in 4577ms
+CONNECTED via REALITY ... 134769B in 2465ms, rtt 976ms, exit 152.53.239.182 DE
+[ExitIp] resolved 152.53.239.182 (DE)
+[IpWho] AFTER resolved 152.53.239.182 (DE/Nuremberg)
+Data plane verified through 152.53.239.182
+```
+
+The orb reached Connected, the location card read Germany, and the exit IP
+shown (`152.53.239.182`, DE / Nuremberg via ipwho.is) differs from the host
+(`192.228.119.22`, AE). The speed face measured 8.4 Mbps down / 5.8 up /
+223 ms on the emulator with the tunnel off.
+
+**Not proven.** Community SoftEther relays on this emulator did not pass the
+bulk host, and DNS inside both tunnels timed out for `speed.cloudflare.com`
+and `www.cloudflare.com`; `ipwho.is` answered. A phone on a real carrier is
+still the place to judge relay quality.

@@ -18,7 +18,15 @@ void main() async {
   // than the timeout it was given, and deferring removes the dependency
   // entirely. Lines logged before the file opens are queued in memory.
   unawaited(_startDiagnostics());
-  await dotenv.load();
+  // `.env` is gitignored, so a build from a clean checkout has no such asset
+  // and `load()` throws. Left uncaught it aborts `main` before `runApp` and
+  // the app stays on the native launch window forever. Keys are optional:
+  // an empty map falls back to the build-time values.
+  try {
+    await dotenv.load();
+  } catch (_) {
+    debugPrint('[main] no .env asset; using build-time defaults');
+  }
   try {
     // The default app, not a named one: Analytics, Crashlytics, and Remote
     // Config all resolve `Firebase.app()`.

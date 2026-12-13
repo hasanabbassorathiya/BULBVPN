@@ -1,11 +1,9 @@
 import 'package:flutter/material.dart';
 
-/// Surfshark-style theme: dark mode only, OLED-safe.
+/// Deep-navy theme in the grammar of the big consumer VPNs.
 ///
-/// Deep-navy ground (#021528), brand blue-green accent (#1EBFBF),
-/// connected green (#22C55E), white foreground. No day/night split —
-/// the app is dark everywhere, which matches a VPN that runs in the background
-/// and only surfaces when it has something to say.
+/// Near-black navy ground, white print, one bright teal that means "on", and a
+/// soft mint for confirmed traffic. One palette only — no day/night split.
 @immutable
 class SimpleColors extends ThemeExtension<SimpleColors> {
   const SimpleColors({
@@ -14,6 +12,7 @@ class SimpleColors extends ThemeExtension<SimpleColors> {
     required this.accent,
     required this.accentInk,
     required this.background,
+    required this.backgroundTop,
     required this.surface,
     required this.surfaceVariant,
     required this.ink,
@@ -28,34 +27,37 @@ class SimpleColors extends ThemeExtension<SimpleColors> {
 
   final Brightness brightness;
 
-  /// Navy primary brand color.
+  /// Teal brand color.
   final Color primary;
 
-  /// OLED-safe background: near-black.
+  /// Screen ground: deep navy.
   final Color background;
 
-  /// Slightly lighter surface for cards and sheets.
+  /// The lighter navy at the top of the screen, behind the status area.
+  final Color backgroundTop;
+
+  /// Raised card for rows and sheets.
   final Color surface;
 
-  /// Secondary surface for subtle grouping.
+  /// Second raised tone for grouped or pressed surfaces.
   final Color surfaceVariant;
 
-  /// White foreground for high-contrast text.
+  /// White print.
   final Color ink;
 
-  /// Secondary print, pulled toward the background.
+  /// Secondary print.
   final Color inkSoft;
 
-  /// Tertiary print: small text that is present but not urgent.
+  /// Tertiary print for hints and units.
   final Color inkFaint;
 
-  /// Subtle hairline for dividers and borders.
+  /// Hairline for dividers and borders.
   final Color hairline;
 
-  /// Connected green — the one accent that means "bytes are crossing".
+  /// Mint — the one color that means "bytes are crossing".
   final Color connected;
 
-  /// Text printed on the connected green.
+  /// Text printed on the mint.
   final Color connectedInk;
 
   /// Error red for failed states.
@@ -64,32 +66,33 @@ class SimpleColors extends ThemeExtension<SimpleColors> {
   /// Text printed on the error red.
   final Color errorInk;
 
-  /// Brand blue-green (#1EBFBF) — Surfshark's signature accent, used for
-  /// focus, selection and secondary actions.
+  /// Brand teal (Surfshark-style #14D6C8), used for the primary action, focus
+  /// and selection.
   final Color accent;
 
-  /// Ink printed on the accent (dark teal-black for contrast on #1EBFBF).
+  /// Ink printed on the accent.
   final Color accentInk;
 
-  static const dark = SimpleColors(
+  static const light = SimpleColors(
     brightness: Brightness.dark,
-    primary: Color(0xFF1EBFBF),
-    accent: Color(0xFF1EBFBF),
-    accentInk: Color(0xFF032B2B),
-    background: Color(0xFF021528),
-    surface: Color(0xFF0A2A43),
-    surfaceVariant: Color(0xFF103153),
+    primary: Color(0xFF14D6C8),
+    accent: Color(0xFF14D6C8),
+    accentInk: Color(0xFF00211F),
+    background: Color(0xFF0A1523),
+    backgroundTop: Color(0xFF10263C),
+    surface: Color(0xFF152A3D),
+    surfaceVariant: Color(0xFF1D3850),
     ink: Color(0xFFFFFFFF),
-    inkSoft: Color(0xFFB8C9D9),
-    inkFaint: Color(0xFF5E7A94),
-    hairline: Color(0x1FFFFFFF),
-    connected: Color(0xFF22C55E),
-    connectedInk: Color(0xFF052E16),
-    error: Color(0xFFEF4444),
-    errorInk: Color(0xFFFEE2E2),
+    inkSoft: Color(0xFFA3B7CB),
+    inkFaint: Color(0xFF6C849A),
+    hairline: Color(0xFF21384C),
+    connected: Color(0xFF22E3A4),
+    connectedInk: Color(0xFF032A1F),
+    error: Color(0xFFFF6B6B),
+    errorInk: Color(0xFF320A0A),
   );
 
-  bool get isDark => brightness == Brightness.dark;
+  bool get isLight => brightness == Brightness.light;
 
   @override
   SimpleColors copyWith({
@@ -98,6 +101,7 @@ class SimpleColors extends ThemeExtension<SimpleColors> {
     Color? accent,
     Color? accentInk,
     Color? background,
+    Color? backgroundTop,
     Color? surface,
     Color? surfaceVariant,
     Color? ink,
@@ -115,6 +119,7 @@ class SimpleColors extends ThemeExtension<SimpleColors> {
       accent: accent ?? this.accent,
       accentInk: accentInk ?? this.accentInk,
       background: background ?? this.background,
+      backgroundTop: backgroundTop ?? this.backgroundTop,
       surface: surface ?? this.surface,
       surfaceVariant: surfaceVariant ?? this.surfaceVariant,
       ink: ink ?? this.ink,
@@ -138,6 +143,7 @@ class SimpleColors extends ThemeExtension<SimpleColors> {
       accent: c(accent, other.accent),
       accentInk: c(accentInk, other.accentInk),
       background: c(background, other.background),
+      backgroundTop: c(backgroundTop, other.backgroundTop),
       surface: c(surface, other.surface),
       surfaceVariant: c(surfaceVariant, other.surfaceVariant),
       ink: c(ink, other.ink),
@@ -154,5 +160,5 @@ class SimpleColors extends ThemeExtension<SimpleColors> {
 
 extension SimpleOnContext on BuildContext {
   SimpleColors get simple =>
-      Theme.of(this).extension<SimpleColors>() ?? SimpleColors.dark;
+      Theme.of(this).extension<SimpleColors>() ?? SimpleColors.light;
 }

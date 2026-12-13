@@ -27,12 +27,15 @@ class SimpleKey extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = context.simple;
     final enabled = onTap != null;
-    final color = emphasis
-        ? (enabled ? s.connected : s.inkFaint)
-        : (enabled ? s.primary : s.inkFaint);
-    final textColor = emphasis
-        ? (enabled ? s.connectedInk : s.inkFaint)
-        : (enabled ? s.ink : s.inkFaint);
+    // A disabled key must still be readable: the label sits *on* the fill, so
+    // painting text and fill the same faint color made the button look empty
+    // (the legal screen's Accept key had no visible label at all).
+    final color = !enabled
+        ? s.surfaceVariant
+        : (emphasis ? s.connected : s.primary);
+    final textColor = !enabled
+        ? s.inkFaint
+        : (emphasis ? s.connectedInk : s.accentInk);
 
     return Pressable(
       onTap: onTap,
