@@ -54,7 +54,33 @@ class InstalledApp {
 /// The phone can finish a TLS handshake to these servers on port 443.
 /// OpenVPN on the same machines stalls in AUTH.
 class SoftEtherVpn {
-  static const _channel = MethodChannel('app.bulbvpn.com/softether');
+  /// The one channel the native tunnel listens on. Public so a test can answer
+  /// the call the app really makes instead of a stand-in.
+  static const MethodChannel channel = MethodChannel(
+    'app.bulbvpn.com/softether',
+  );
+
+  /// The exact payload [connect] hands the tunnel layer.
+  ///
+  /// Split out so a test can read the request without a platform channel: the
+  /// host is the address that was measured (never a name), the SNI is the
+  /// certificate name, and the mode and app list describe the route. A request
+  /// missing any of those dials the wrong thing or installs the wrong route.
+  static Map<String, Object> connectArgs({
+    required String dial,
+    required String sni,
+    int port = 443,
+    required TunnelMode mode,
+    List<String> apps = const <String>[],
+  }) {
+    return {
+      'host': dial,
+      'sni': sni.isEmpty ? dial : sni,
+      'port': port,
+      'mode': mode.name,
+      'apps': mode == TunnelMode.all ? const <String>[] : apps,
+    };
+  }
 
   /// VPN Gate CSV stores `public-vpn-160` or `vpn918840683`, not a DNS name.
   static String fqdn(String hostName) {
@@ -108,16 +134,15 @@ class SoftEtherVpn {
     final route = split ?? await SplitTunnelStore.load();
     final applied = route.appliedMode;
     try {
-      final raw = await _channel
-          .invokeMethod<dynamic>('connect', {
-            'host': dial,
-            'sni': sni,
-            'port': port,
-            'mode': applied.name,
-            'apps': applied == TunnelMode.all
-                ? const <String>[]
-                : route.packages.toList(growable: false),
-          })
+      final request = connectArgs(
+        dial: dial,
+        sni: sni,
+        port: port,
+        mode: applied,
+        apps: route.packages.toList(growable: false),
+      );
+      final raw = await channel
+          .invokeMethod<dynamic>('connect', request)
           .timeout(const Duration(seconds: 40));
       if (raw is! Map) return (ok: false, detail: 'bad response');
       return (ok: raw['ok'] == true, detail: raw['detail']?.toString() ?? '');
@@ -136,7 +161,7 @@ class SoftEtherVpn {
   /// other teardown counts as a drop, so the kill switch can keep blocking.
   static Future<void> disconnect({String reason = 'cleanup'}) async {
     try {
-      await _channel.invokeMethod<void>('disconnect', {'reason': reason});
+      await channel.invokeMethod<void>('disconnect', {'reason': reason});
     } catch (_) {}
   }
 
@@ -145,7 +170,7 @@ class SoftEtherVpn {
   /// dead tunnel fails closed. The native side no-ops when the switch is off.
   static Future<bool> engageLockdown() async {
     try {
-      return await _channel.invokeMethod<bool>('engageLockdown') == true;
+      return await channel.invokeMethod<bool>('engageLockdown') == true;
     } catch (_) {
       return false;
     }
@@ -154,14 +179,14 @@ class SoftEtherVpn {
   /// Mirrors the kill switch toggle into the prefs the native service reads.
   static Future<void> setKillSwitch(bool enabled) async {
     try {
-      await _channel.invokeMethod<void>('setKillSwitch', {'enabled': enabled});
+      await channel.invokeMethod<void>('setKillSwitch', {'enabled': enabled});
     } catch (_) {}
   }
 
   /// Whether the Android service still owns a tunnel after the UI restarts.
   static Future<SoftEtherStatus> status() async {
     try {
-      final raw = await _channel.invokeMethod<dynamic>('status');
+      final raw = await channel.invokeMethod<dynamic>('status');
       if (raw is Map) {
         return SoftEtherStatus(
           running: raw['running'] == true,
@@ -182,7 +207,7 @@ class SoftEtherVpn {
   /// platform has no per-app tunnel control (Apple routes the whole device).
   static Future<List<InstalledApp>> installedApps() async {
     try {
-      final raw = await _channel
+      final raw = await channel
           .invokeMethod<dynamic>('installedApps')
           .timeout(const Duration(seconds: 6));
       if (raw is! List) return const [];
@@ -203,7 +228,7 @@ class SoftEtherVpn {
 
   static Future<int> bytesReceived() async {
     try {
-      final value = await _channel.invokeMethod<dynamic>('bytesDown');
+      final value = await channel.invokeMethod<dynamic>('bytesDown');
       if (value is int) return value;
       if (value is num) return value.toInt();
     } catch (_) {}
@@ -215,7 +240,7 @@ class SoftEtherVpn {
   /// null and the Dart log remains the diagnostic record.
   static Future<Map<String, dynamic>?> diagnostics() async {
     try {
-      final raw = await _channel
+      final raw = await channel
           .invokeMethod<dynamic>('diagnostics')
           .timeout(const Duration(seconds: 3));
       if (raw is Map) {

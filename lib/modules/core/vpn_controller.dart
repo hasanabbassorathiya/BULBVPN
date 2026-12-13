@@ -1976,27 +1976,20 @@ class VpnController {
       final fresh = await _freshCandidates();
       if (generation != _rotationGeneration) return const <RelayTarget>[];
       final seen = targets.map((t) => t.dial).toSet();
-      final freshTargets = <RelayTarget>[];
-      for (final candidate in fresh) {
-        if (freshTargets.length >= 8) break;
-        if (candidate.ip.isEmpty || !seen.add(candidate.ip)) continue;
-        if (_strictSelection && _serverCountryCode.isNotEmpty) {
+      // The mapping lives in one place so the test can drive the same code the
+      // connect path uses when the bundled catalog produced nothing reachable.
+      final freshTargets = candidateDialTargets(
+        fresh,
+        seen: seen,
+        limit: 8,
+        accept: (candidate) {
+          if (!_strictSelection || _serverCountryCode.isEmpty) return true;
           final sameServer = _serverIp != null && candidate.ip == _serverIp;
           final sameCountry =
               candidate.countryCode.toUpperCase() == _serverCountryCode;
-          if (!sameServer && !sameCountry) continue;
-        }
-        freshTargets.add(
-          RelayTarget(
-            dial: candidate.ip,
-            sni: candidate.sni.isEmpty ? candidate.ip : candidate.sni,
-            countryCode: candidate.countryCode,
-            countryName: candidate.countryName,
-            pingMs: candidate.csvPing,
-            source: 'fresh',
-          ),
-        );
-      }
+          return sameServer || sameCountry;
+        },
+      );
       if (freshTargets.isNotEmpty) {
         final probes = await _probeSoftEther(freshTargets);
         if (generation != _rotationGeneration) return const <RelayTarget>[];

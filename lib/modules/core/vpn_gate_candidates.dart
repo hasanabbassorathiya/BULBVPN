@@ -2,8 +2,11 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show Platform;
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:bulbvpn/modules/core/relay_target.dart';
 
 /// One connectable VPN Gate endpoint parsed out of a `.ovpn` config.
 class Candidate {
@@ -241,6 +244,21 @@ class VpnGateCandidates {
     'https://raw.githubusercontent.com/alihusains/apigate/main/response.json',
   ];
 
+  /// Parses a raw VPN Gate CSV body with the shipped parser.
+  ///
+  /// The same function [fetchAll] uses on a live response, exposed so a test
+  /// can replay a captured response through the real code instead of a copy of
+  /// it. A parser test that re-implements the parse proves nothing about the
+  /// app.
+  @visibleForTesting
+  static List<Candidate> parseCsv(String body) => _fromCsv(body, (_) {});
+
+  /// Parses the alternate JSON mirror with the shipped parser, for the same
+  /// reason as [parseCsv].
+  @visibleForTesting
+  static List<Candidate> parseJsonMirror(String body) =>
+      _fromJsonMirror(body, (_) {});
+
   static Future<List<Candidate>> fetchAll({
     void Function(String message)? onLog,
   }) async {
@@ -329,22 +347,37 @@ class VpnGateCandidates {
   }
 
   static List<Candidate> _fromCsv(String body, void Function(String) log) {
-    final lines = body.split('\n');
+    // The live API answers with CRLF line endings. A header read without
+    // dropping the `\r` names its last column `OpenVPN_ConfigData_Base64\r`,
+    // the base64 index becomes -1, and the parser used to return an empty list
+    // in silence: the catalog looked loaded and nothing was ever dialled. Split
+    // on both endings and trim every name.
+    final lines = body.split(RegExp(r'\r?\n'));
     String? header;
-    for (final l in lines) {
+    for (final line in lines) {
+      final l = line.trim();
       if (l.startsWith('#') && l.contains('OpenVPN_ConfigData_Base64')) {
         header = l.replaceFirst(RegExp('^#+'), '');
         break;
       }
     }
-    if (header == null) return const [];
-    final cols = header.split(',');
+    if (header == null) {
+      log('CSV header not found');
+      return const [];
+    }
+    final cols = [
+      for (final name in header.split(',')) name.trim(),
+    ];
     final pingIdx = cols.indexOf('Ping');
     final b64Idx = cols.indexOf('OpenVPN_ConfigData_Base64');
+    final ipIdx = cols.indexOf('IP');
     final hostIdx = cols.indexOf('HostName');
     final countryLongIdx = cols.indexOf('CountryLong');
     final countryShortIdx = cols.indexOf('CountryShort');
-    if (b64Idx < 0) return const [];
+    if (b64Idx < 0) {
+      log('CSV header has no OpenVPN_ConfigData_Base64 column: $header');
+      return const [];
+    }
 
     String cell(List<String> parts, int index) =>
         index >= 0 && index < parts.length ? parts[index].trim() : '';
@@ -364,7 +397,10 @@ class VpnGateCandidates {
       if (decoded == null || !decoded.contains('<ca>')) continue;
       final c = Candidate.fromConfig(
         configForCurrentEngine(decoded),
-        fallbackIp: parts[1].trim(),
+        // The address comes from the column the header names, not from a
+        // guessed position: a mirror that reorders its columns must not make
+        // the tunnel dial a country name.
+        fallbackIp: cell(parts, ipIdx),
         csvPing: csvPing,
         sni: _fqdn(cell(parts, hostIdx)),
         countryCode: cell(parts, countryShortIdx).toUpperCase(),
@@ -457,6 +493,38 @@ class VpnGateCandidates {
     }
     return withTcpClones;
   }
+}
+
+/// The dial targets the connect path builds from ranked candidates.
+///
+/// One candidate is one endpoint: a VPN Gate row names an address, and the
+/// SoftEther client dials it on 443 with the row's `.opengw.net` name as SNI.
+/// A candidate is skipped when its address is already in [seen], so a TCP
+/// clone and its original are not dialled twice.
+List<RelayTarget> candidateDialTargets(
+  List<Candidate> candidates, {
+  required Set<String> seen,
+  int limit = 8,
+  bool Function(Candidate candidate)? accept,
+}) {
+  final targets = <RelayTarget>[];
+  for (final candidate in candidates) {
+    if (targets.length >= limit) break;
+    if (candidate.ip.trim().isEmpty) continue;
+    if (accept != null && !accept(candidate)) continue;
+    if (!seen.add(candidate.ip)) continue;
+    targets.add(
+      RelayTarget(
+        dial: candidate.ip,
+        sni: candidate.sni.isEmpty ? candidate.ip : candidate.sni,
+        countryCode: candidate.countryCode,
+        countryName: candidate.countryName,
+        pingMs: candidate.csvPing,
+        source: 'fresh',
+      ),
+    );
+  }
+  return targets;
 }
 
 /// The last live catalog, on disk.

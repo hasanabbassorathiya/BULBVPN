@@ -1784,3 +1784,55 @@ phase cap plus slack.
 the effect on a real connect time is unknown, and no relay in this sample
 answered only on an alternate port, so that path is covered by tests, not by a
 live dial.
+
+---
+
+## Live VPN Gate parse and the connect request (2026-12-13)
+
+**Symptom.** The catalog showed relays, a connect press ended on "Finding a
+fast path…" and then an error. The on-device fetch of the official list could
+also find nothing to dial.
+
+**Root cause found.** `VpnGateCandidates._fromCsv` split the response on `\n`
+only. The live endpoint answers with CRLF, so the header's last column was
+named `OpenVPN_ConfigData_Base64\r`, `indexOf` returned -1, and the parser
+returned an empty list. It did that without a log line: the catalog looked
+loaded and nothing was ever attempted. Replayed against a captured response,
+the shipped parser returned **0 candidates from 95 relay rows**.
+
+**Fix.**
+
+- Split the body on `\r?\n`, trim the header, and trim every column name.
+- Read the address column by the name the header gives it (`IP`), not by a
+  fixed position, so a reordered mirror cannot make the tunnel dial the wrong
+  cell.
+- Log why a body is refused (missing header, missing base64 column) instead of
+  returning an empty list in silence.
+- `candidateDialTargets` is now the one place that turns ranked candidates into
+  dial targets; the controller's fresh-list path calls it, so the test drives
+  the same code the app runs.
+- `SoftEtherVpn.connectArgs` is the one place that builds the tunnel request,
+  and the channel is public so a test can answer the call the app really makes.
+
+**Evidence, replayed in `test/vpngate_live_connect_test.dart`.**
+
+| Item | Result |
+|---|---|
+| Fixture | `test/fixtures/vpngate_live.csv`, fetched 2026-12-13, 95 rows, unedited |
+| Mirror fixture | `test/fixtures/vpngate_mirror.json`, same day, 98 rows |
+| Parse after fix | 67 candidates (40 preferred + TCP/443 clones) |
+| First candidate | `219.100.37.55:443` tcp, SNI `public-vpn-90.opengw.net`, JP |
+| Credentials in profile | inline `<auth-user-pass>` with `vpn`/`vpn` |
+| Pick | 8 dial targets, first on 443, one address dialled once |
+| Connect request | `{host, sni, port: 443, mode: all, apps: []}`, native reply `ok` |
+| Rejection path | native `{ok:false, detail:'AUTH failed'}` returns that detail |
+
+**OpenVPN is not shipped.** The engine was removed because its AGPL-3.0 license
+cannot sit in a closed-source App Store build (see `pubspec.yaml`). The tunnel
+layer this app ships for VPN Gate data is SoftEther over TLS, so that is the
+request the test pins. An OpenVPN request test would describe a code path the
+app no longer has.
+
+**Not proven here.** The request is proven up to the platform channel. Whether
+the phone's native SoftEther client completes the hub handshake and forwards
+bytes needs a device; no test in this repository can run that layer.
