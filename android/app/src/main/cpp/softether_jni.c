@@ -213,6 +213,18 @@ Java_app_bulbvpn_com_SoftEtherVpnService_nativeBytesDown(
     return (jlong)stats.bytes_received;
 }
 
+/* The upload side of the same snapshot. Without it the app had no honest UP
+ * rate for a VPN Gate session and printed 0 Kbps while traffic was flowing. */
+JNIEXPORT jlong JNICALL
+Java_app_bulbvpn_com_SoftEtherVpnService_nativeBytesUp(
+    JNIEnv *env, jobject thiz, jlong client) {
+    (void)env;
+    (void)thiz;
+    softether_stats_t stats;
+    if (softether_get_stats((softether_client_t)client, &stats) != 0) return 0;
+    return (jlong)stats.bytes_sent;
+}
+
 JNIEXPORT void JNICALL
 Java_app_bulbvpn_com_SoftEtherVpnService_nativeDestroy(
     JNIEnv *env, jobject thiz, jlong client) {

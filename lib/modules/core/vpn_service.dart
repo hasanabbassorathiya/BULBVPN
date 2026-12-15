@@ -19,7 +19,7 @@ class VpnService {
   bool _initialized = false;
 
   int _totalDownload = 0;
-  final int _totalUpload = 0;
+  int _totalUpload = 0;
 
   /// Cumulative session bytes; fed to the UI's throughput gauge.
   int get totalDownload => _totalDownload;
@@ -121,12 +121,23 @@ class VpnService {
   }
 
   /// Reads cumulative session traffic and caches it for the UI gauge.
+  ///
+  /// Both directions come from the same native stats snapshot. REALITY does
+  /// not read this path: its counters arrive on the engine's status stream.
+  DateTime? _lastStatsLogAt;
+
   Future<void> refreshTunnelStatistics() async {
     try {
-      final softEtherBytes = await SoftEtherVpn.bytesReceived();
-      _totalDownload = softEtherBytes;
-      // RealityEngine provides real-time status on its stream, not a single getter.
-      // In a full implementation, we would sum these.
+      final down = await SoftEtherVpn.bytesReceived();
+      final up = await SoftEtherVpn.bytesSent();
+      _totalDownload = down;
+      _totalUpload = up;
+      final now = DateTime.now();
+      final last = _lastStatsLogAt;
+      if (last == null || now.difference(last) >= const Duration(seconds: 15)) {
+        _lastStatsLogAt = now;
+        _log.addLog('[VpnService] tunnel counters down=${down}B up=${up}B');
+      }
     } catch (e) {
       _log.addLog('[VpnService] refreshTunnelStatistics error: $e');
     }

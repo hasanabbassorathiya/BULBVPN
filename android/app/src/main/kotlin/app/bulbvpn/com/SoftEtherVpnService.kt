@@ -48,6 +48,11 @@ class SoftEtherVpnService : VpnService() {
     @Volatile private var tunnelUp: Boolean = false
     @Volatile private var carrier: Network? = null
     @Volatile private var carrierUp: Boolean = false
+    // The VPN network openTun() pinned this process to. Cleared on teardown:
+    // a pin that outlives its tunnel sends every later socket (TLS sweep, exit
+    // lookup, next dial) into a network that no longer exists, so the app
+    // cannot reconnect until the process is restarted.
+    @Volatile private var boundVpnNetwork: Network? = null
     @Volatile private var connectInFlight = false
     @Volatile private var protectedSockets = 0
     @Volatile private var stopReason: String = ""
@@ -668,6 +673,7 @@ class SoftEtherVpnService : VpnService() {
             }
             if (vpnNetwork != null) {
                 val bound = cm.bindProcessToNetwork(vpnNetwork)
+                if (bound) boundVpnNetwork = vpnNetwork
                 note("bound process to VPN network $vpnNetwork ok=$bound")
             } else {
                 note("no VPN network found to bind process")
@@ -748,6 +754,7 @@ class SoftEtherVpnService : VpnService() {
         if (lockdown == null) return
         disengageLockdown()
         if (!tunnelUp) {
+            releaseProcessPin()
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
         }
@@ -854,6 +861,40 @@ class SoftEtherVpnService : VpnService() {
         synchronized(sessionLock) {
             if (handle == 0L || client != handle) return null
             return nativeAssignedIp(handle) to nativeAssignedMask(handle)
+        }
+    }
+
+    /**
+     * Releases the process-wide pin that openTun() takes with
+     * bindProcessToNetwork(). Only clears the pin when it still points at the
+     * network this service bound: a newer tunnel (REALITY, or a new SoftEther
+     * session) that already pinned the process to its own network keeps it.
+     */
+    private fun releaseProcessPin() {
+        try {
+            val cm = getSystemService(ConnectivityManager::class.java)
+            val ours = boundVpnNetwork
+            val bound = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                cm?.boundNetworkForProcess
+            } else {
+                null
+            }
+            if (ours != null && bound != null && bound != ours) {
+                boundVpnNetwork = null
+                return
+            }
+            if (bound != null || ours != null) {
+                cm?.bindProcessToNetwork(null)
+                note("released VPN process pin $ours")
+            }
+            boundVpnNetwork = null
+            try {
+                System.clearProperty("net.dns1")
+                System.clearProperty("net.dns2")
+            } catch (_: Throwable) {
+            }
+        } catch (error: Throwable) {
+            note("releaseProcessPin failed: ${error.message}")
         }
     }
 
@@ -997,6 +1038,7 @@ class SoftEtherVpnService : VpnService() {
             if (engageLockdown()) return
         }
         disengageLockdown()
+        releaseProcessPin()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -1012,6 +1054,7 @@ class SoftEtherVpnService : VpnService() {
         stopExecutor.execute {
             releaseSession()
             disengageLockdown()
+            releaseProcessPin()
         }
         super.onDestroy()
     }
@@ -1150,6 +1193,7 @@ class SoftEtherVpnService : VpnService() {
                 running.set(false)
                 // The kill switch keeps the service alive with no tunnel.
                 if (lockdown == null) {
+                    releaseProcessPin()
                     try {
                         stopSelf()
                     } catch (_: Throwable) {
@@ -1170,6 +1214,7 @@ class SoftEtherVpnService : VpnService() {
     private external fun nativeStop(client: Long)
     private external fun nativeDestroy(client: Long)
     private external fun nativeBytesDown(client: Long): Long
+    private external fun nativeBytesUp(client: Long): Long
 
     fun bytesReceived(): Long {
         // get_stats is not safe while softether_connect is on another thread.
@@ -1179,6 +1224,19 @@ class SoftEtherVpnService : VpnService() {
             if (handle == 0L) return 0
             return try {
                 nativeBytesDown(handle)
+            } catch (_: Throwable) {
+                0
+            }
+        }
+    }
+
+    fun bytesSent(): Long {
+        if (connectInFlight || !tunnelUp) return 0
+        synchronized(sessionLock) {
+            val handle = client
+            if (handle == 0L) return 0
+            return try {
+                nativeBytesUp(handle)
             } catch (_: Throwable) {
                 0
             }

@@ -94,6 +94,9 @@ class MainActivity : FlutterActivity() {
                 "bytesDown" -> {
                     result.success(SoftEtherVpnService.instance?.bytesReceived() ?: 0L)
                 }
+                "bytesUp" -> {
+                    result.success(SoftEtherVpnService.instance?.bytesSent() ?: 0L)
+                }
                 "status" -> {
                     val service = SoftEtherVpnService.instance
                     result.success(
@@ -192,6 +195,29 @@ class MainActivity : FlutterActivity() {
                             false
                         }
                         mainHandler.post { result.success(bound) }
+                    }
+                }
+                "unbindProcessFromVpn" -> {
+                    // bindProcessToVpn() pins every socket this process opens to
+                    // the VPN network. When that tunnel goes away the pin stays,
+                    // so the next dial, TLS sweep and exit lookup all leave
+                    // through a network that no longer exists and time out.
+                    // Clearing the pin is what lets the app connect again
+                    // without a restart.
+                    workExecutor.execute {
+                        val cleared = try {
+                            val cm = getSystemService(ConnectivityManager::class.java)
+                            cm?.bindProcessToNetwork(null) ?: false
+                        } catch (e: Throwable) {
+                            Log.w(TAG, "unbindProcessFromVpn failed", e)
+                            false
+                        }
+                        try {
+                            System.clearProperty("net.dns1")
+                            System.clearProperty("net.dns2")
+                        } catch (_: Throwable) {}
+                        Log.i(TAG, "unbindProcessFromVpn: cleared=$cleared")
+                        mainHandler.post { result.success(cleared) }
                     }
                 }
                 else -> result.notImplemented()

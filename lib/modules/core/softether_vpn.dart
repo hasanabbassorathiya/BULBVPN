@@ -165,6 +165,21 @@ class SoftEtherVpn {
     } catch (_) {}
   }
 
+  /// Clears a VPN process pin left by an earlier SoftEther session.
+  ///
+  /// The native service binds every socket this process opens to its VPN
+  /// network so DNS and the exit lookup follow the tunnel. A dropped tunnel
+  /// that did not release that pin leaves the app dialling and probing through
+  /// a network that no longer exists. Calling this before a dial makes the
+  /// retry independent of the teardown path.
+  static Future<void> clearProcessBinding() async {
+    try {
+      await channel
+          .invokeMethod<dynamic>('unbindProcessFromVpn')
+          .timeout(const Duration(seconds: 3));
+    } catch (_) {}
+  }
+
   /// Re-installs the blocking TUN after a failed connect or a fallback engine
   /// that replaced it. Starts the service when it is no longer alive, so a
   /// dead tunnel fails closed. The native side no-ops when the switch is off.
@@ -229,6 +244,18 @@ class SoftEtherVpn {
   static Future<int> bytesReceived() async {
     try {
       final value = await channel.invokeMethod<dynamic>('bytesDown');
+      if (value is int) return value;
+      if (value is num) return value.toInt();
+    } catch (_) {}
+    return 0;
+  }
+
+  /// Cumulative bytes this session sent into the tunnel. The native stats
+  /// snapshot carries both directions; only the download side used to be read,
+  /// so the home screen printed a 0 Kbps upload while traffic was flowing.
+  static Future<int> bytesSent() async {
+    try {
+      final value = await channel.invokeMethod<dynamic>('bytesUp');
       if (value is int) return value;
       if (value is num) return value.toInt();
     } catch (_) {}
