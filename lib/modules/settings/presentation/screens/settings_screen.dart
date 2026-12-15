@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:io' show Platform;
 
 import 'package:bulbvpn/app/links.dart';
-import 'package:bulbvpn/core/theme/simple_colors.dart';
 import 'package:bulbvpn/modules/core/auto_connect.dart';
 import 'package:bulbvpn/modules/core/kill_switch.dart';
 import 'package:bulbvpn/modules/core/protocol_preference.dart';
@@ -39,7 +38,6 @@ class SettingsScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final s = context.simple;
     final premium = ref.watch(premiumProvider);
     final split = ref.watch(splitTunnelProvider);
     final adsEnabled =
@@ -338,7 +336,6 @@ class _KillSwitchRowState extends ConsumerState<_KillSwitchRow> {
 
   @override
   Widget build(BuildContext context) {
-    final s = context.simple;
     final enabled = ref.watch(killSwitchProvider);
     final type = widget.type;
     void set(bool value) =>
@@ -370,7 +367,6 @@ class _VersionRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final s = context.simple;
     return FutureBuilder<PackageInfo>(
       future: PackageInfo.fromPlatform(),
       builder: (context, snapshot) {

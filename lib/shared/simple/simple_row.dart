@@ -26,6 +26,7 @@ class SimpleRow extends StatelessWidget {
     this.onTrailing,
     this.disclosure,
     this.disclosureSemantics,
+    this.badge,
     this.on,
     this.onChanged,
     this.toggleKey,
@@ -44,6 +45,10 @@ class SimpleRow extends StatelessWidget {
   final VoidCallback? onTrailing;
   final String? disclosure;
   final String? disclosureSemantics;
+
+  /// Optional small pill shown at the trailing edge of the title row, e.g.
+  /// "LAST USED". Null renders nothing.
+  final String? badge;
 
   /// When set with onChanged, renders a switch instead of a tap target.
   final bool? on;
@@ -121,6 +126,29 @@ class SimpleRow extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
+                      if (badge != null && badge!.isNotEmpty) ...[
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: s.accent.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(4),
+                            border: Border.all(
+                              color: s.accent.withValues(alpha: 0.4),
+                            ),
+                          ),
+                          child: Text(
+                            badge!,
+                            style: AppTextStyles.label(
+                              color: s.accent,
+                              size: 9,
+                            ),
+                          ),
+                        ),
+                      ],
                       if (subTail != null && subTail!.isNotEmpty) ...[
                         const SizedBox(width: 8),
                         Flexible(

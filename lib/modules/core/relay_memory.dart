@@ -245,6 +245,23 @@ class RelayMemory {
     return [for (final entry in entries) entry.$2];
   }
 
+  /// The dial (IP or host) of the most recent relay that carried a verified
+  /// transfer on any engine, or null when none has. Used for the "last used"
+  /// badge in the server picker.
+  static Future<String?> lastUsedDial() async {
+    final proofs = await _readMap(_proofKey);
+    String? best;
+    var bestAt = 0;
+    proofs.forEach((dial, entry) {
+      final at = int.tryParse(entry['at']?.toString() ?? '') ?? 0;
+      if (at > bestAt) {
+        bestAt = at;
+        best = dial;
+      }
+    });
+    return best;
+  }
+
   /// Dial keys that carried a verified transfer with [engine]. Used as a
   /// ranking bonus where only the membership matters.
   static Future<Set<String>> provenDials(String engine) async {

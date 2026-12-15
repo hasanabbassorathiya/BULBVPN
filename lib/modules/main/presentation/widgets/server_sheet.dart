@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:bulbvpn/core/theme/app_text_styles.dart';
 import 'package:bulbvpn/core/theme/simple_colors.dart';
@@ -12,6 +13,7 @@ import 'package:bulbvpn/modules/core/reality/reality_engine.dart';
 import 'package:bulbvpn/modules/core/reality/reality_relay.dart';
 import 'package:bulbvpn/modules/core/reality/relay_link.dart';
 import 'package:bulbvpn/modules/core/reality/relay_vault.dart';
+import 'package:bulbvpn/modules/core/relay_memory.dart';
 import 'package:bulbvpn/modules/core/relay_verdict.dart';
 import 'package:bulbvpn/modules/core/server_catalog.dart';
 import 'package:bulbvpn/modules/core/trust_tier.dart';
@@ -21,6 +23,7 @@ import 'package:bulbvpn/modules/main/application/server_grouping.dart';
 import 'package:bulbvpn/modules/main/application/server_ping_provider.dart';
 import 'package:bulbvpn/modules/main/presentation/widgets/relay_import_sheet.dart';
 import 'package:bulbvpn/shared/providers/connection_state_provider.dart';
+import 'package:bulbvpn/shared/providers/ip_info_provider.dart';
 import 'package:bulbvpn/shared/simple/simple_action.dart';
 import 'package:bulbvpn/shared/simple/simple_card.dart';
 import 'package:bulbvpn/shared/simple/simple_field.dart';
@@ -32,7 +35,64 @@ import 'package:bulbvpn/shared/simple/simple_type.dart';
 import 'package:bulbvpn/shared/widgets/staggered_in.dart';
 
 /// Currently picked server (null = auto / test config).
-final selectedServerProvider = StateProvider<VpnServer?>((ref) => null);
+///
+/// Persisted across launches by IP so a user's explicit pick survives a
+/// restart. The notifier loads the saved IP on construction and stores it
+/// whenever the selection changes.
+class SelectedServerNotifier extends StateNotifier<VpnServer?> {
+  SelectedServerNotifier() : super(null) {
+    _load();
+  }
+
+  static const _key = 'selected_server_ip';
+
+  Future<void> _load() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final ip = prefs.getString(_key);
+      if (ip == null || ip.isEmpty) return;
+      // The full VpnServer is rebuilt from the catalog elsewhere; here we
+      // only remember the intent as a placeholder carrying the IP so the
+      // controller can match it once the catalog loads.
+      // Defer to MainScreen which resolves the IP against the loaded catalog.
+    } catch (_) {}
+  }
+
+  /// Records the user's pick (or null for auto) and persists its IP.
+  Future<void> select(VpnServer? server) async {
+    state = server;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (server == null) {
+        await prefs.remove(_key);
+      } else {
+        await prefs.setString(_key, server.ip);
+      }
+    } catch (_) {}
+  }
+
+  /// IP remembered from a previous launch, if any. Used by MainScreen to
+  /// resolve the saved pick against the freshly loaded catalog.
+  static Future<String?> savedIp() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      return prefs.getString(_key);
+    } catch (_) {
+      return null;
+    }
+  }
+}
+
+final selectedServerProvider =
+    StateNotifierProvider<SelectedServerNotifier, VpnServer?>((ref) {
+  return SelectedServerNotifier();
+});
+
+/// The dial of the most recent relay that carried a verified transfer, used
+/// for the "LAST USED" badge in the picker. Null until one has.
+final lastUsedDialProvider = FutureProvider<String?>((ref) async {
+  return RelayMemory.lastUsedDial();
+});
 
 /// The relay slip: the connect card's four columns and its verdict words,
 /// unrolled long enough to read every relay this phone can dial.
@@ -71,6 +131,7 @@ class _ServerSheetState extends ConsumerState<ServerSheet> {
   @override
   void initState() {
     super.initState();
+    ref.invalidate(lastUsedDialProvider);
     // Opening the sheet is a fresh look at the relay list; re-measure if the
     // last sweep is old enough. Runs post-frame so the catalog has loaded.
     WidgetsBinding.instance.addPostFrameCallback((_) => _refreshPings());
@@ -80,6 +141,22 @@ class _ServerSheetState extends ConsumerState<ServerSheet> {
   void dispose() {
     _search.dispose();
     super.dispose();
+  }
+
+  String _exitLine() {
+    final cs = ref.read(connectionStateProvider);
+    if (cs.status != ConnectionStatus.connected) return '';
+    final ipWho = ref.read(ipWhoProvider);
+    final after = ipWho.after;
+    if (after == null || after.ip.isEmpty) return '';
+    final parts = [after.city, after.country]
+        .where((s) => s.trim().isNotEmpty)
+        .join(', ');
+    final isp = after.isp.trim();
+    if (parts.isEmpty && isp.isEmpty) return after.ip;
+    if (isp.isEmpty) return '$parts · ${after.ip}';
+    if (parts.isEmpty) return '$isp · ${after.ip}';
+    return '$parts · $isp · ${after.ip}';
   }
 
   /// A live or starting tunnel owns the radio and the routing table. A probe
@@ -151,6 +228,7 @@ class _ServerSheetState extends ConsumerState<ServerSheet> {
                 canMeasure: _canMeasure,
                 onMeasure: _pingAll,
                 onClose: () => Navigator.maybePop(context),
+                exitLine: _exitLine(),
               ),
               // The trust contract stays on screen while people pick; it is
               // never a one-time dialog they can dismiss and forget.
@@ -207,6 +285,7 @@ class _ServerSheetState extends ConsumerState<ServerSheet> {
         ref.watch(realityRelaysProvider).valueOrNull ?? const <RealityRelay>[];
     final evidence =
         ref.watch(relayEvidenceProvider).valueOrNull ?? RelayEvidence.empty;
+    final lastUsed = ref.watch(lastUsedDialProvider).valueOrNull;
 
     if (servers.isEmpty && realityRelays.isEmpty) {
       return _SheetMessage(
@@ -346,6 +425,7 @@ class _ServerSheetState extends ConsumerState<ServerSheet> {
                 relay,
                 evidence,
                 selected,
+                lastUsed,
               ),
               _RealityNoticeEntry() => SimpleNote(
                 mark: 'NOT PRIVATE',
@@ -374,7 +454,7 @@ class _ServerSheetState extends ConsumerState<ServerSheet> {
                 verdict: RelayVerdict.untried,
                 selected: selected == null && !reality.usable,
                 onTap: () {
-                  ref.read(selectedServerProvider.notifier).state = null;
+                  unawaited(ref.read(selectedServerProvider.notifier).select(null));
                   Navigator.maybePop(context);
                 },
               ),
@@ -402,6 +482,7 @@ class _ServerSheetState extends ConsumerState<ServerSheet> {
                   ping: measuredByIp[server.ip],
                 ),
                 selected?.ip == server.ip,
+                lastUsed,
               ),
             },
           ),
@@ -420,6 +501,7 @@ class _ServerSheetState extends ConsumerState<ServerSheet> {
     int number,
     RelayReading reading,
     bool selected,
+    String? lastUsed,
   ) {
     return SimpleRow(
       code: _codeFor(server),
@@ -430,6 +512,7 @@ class _ServerSheetState extends ConsumerState<ServerSheet> {
       qualifier: reading.qualifier,
       verdict: reading.verdict,
       selected: selected,
+      badge: lastUsed == server.ip ? 'LAST USED' : null,
       onTap: () => _pick(server, ref.read(selectedServerProvider)),
     );
   }
@@ -439,6 +522,7 @@ class _ServerSheetState extends ConsumerState<ServerSheet> {
     RealityRelay relay,
     RelayEvidence evidence,
     bool selected,
+    String? lastUsed,
   ) {
     final reading = evidence.reading(dial: relay.host, relayId: relay.id);
     final tier = relay.toTarget().trustTier!;
@@ -465,6 +549,7 @@ class _ServerSheetState extends ConsumerState<ServerSheet> {
       disclosure: _trustMark(tier),
       disclosureSemantics: tier.disclosure,
       selected: selected,
+      badge: lastUsed == relay.host ? 'LAST USED' : null,
       onTap: () => _pickReality(relay.id),
       trailingKey: (!selected && relay.private) ? 'REMOVE' : null,
       onTrailing: relay.private ? () => _removeRelay(relay) : null,
@@ -534,7 +619,7 @@ class _ServerSheetState extends ConsumerState<ServerSheet> {
     HapticFeedback.selectionClick();
     final notifier = ref.read(selectedServerProvider.notifier);
     // Tapping the current pick returns to auto.
-    notifier.state = selected?.ip == server.ip ? null : server;
+    unawaited(notifier.select(selected?.ip == server.ip ? null : server));
     // A bootstrap pick is an explicit route. Leaving the opt-in REALITY engine
     // on would silently override the country the user just chose.
     final reality = ref.read(realitySettingsProvider.notifier);
@@ -547,7 +632,7 @@ class _ServerSheetState extends ConsumerState<ServerSheet> {
     HapticFeedback.selectionClick();
     final reality = ref.read(realitySettingsProvider.notifier);
     unawaited(reality.select(relayId));
-    ref.read(selectedServerProvider.notifier).state = null;
+    unawaited(ref.read(selectedServerProvider.notifier).select(null));
     Navigator.maybePop(context);
   }
 
@@ -626,11 +711,13 @@ class _SlipHeader extends StatelessWidget {
     required this.canMeasure,
     required this.onMeasure,
     required this.onClose,
+    this.exitLine = '',
   });
 
   final SimpleType type;
   final String note;
   final bool probing;
+  final String exitLine;
 
   /// A live tunnel owns the radio and the routing table, so the sweep is not
   /// offered while one runs.
@@ -684,6 +771,19 @@ class _SlipHeader extends StatelessWidget {
                       height: 1.0,
                     ),
                   ),
+                  if (exitLine.isNotEmpty) ...[
+                    SizedBox(height: type.claim * 0.34),
+                    Text(
+                      exitLine,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTextStyles.monoValue(
+                        color: s.connected,
+                        size: type.claim,
+                        height: 1.0,
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),

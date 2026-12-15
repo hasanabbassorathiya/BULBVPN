@@ -275,7 +275,6 @@ class _ClearDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final s = context.simple;
     return Dialog(
       backgroundColor: Colors.transparent,
       elevation: 0,

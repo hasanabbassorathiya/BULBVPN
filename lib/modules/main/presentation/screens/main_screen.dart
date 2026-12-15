@@ -23,7 +23,7 @@ import 'package:bulbvpn/modules/core/vpn_session_store.dart';
 import 'package:bulbvpn/modules/core/vpngate_relay.dart';
 import 'package:bulbvpn/modules/main/application/server_ping_provider.dart';
 import 'package:bulbvpn/modules/main/presentation/widgets/home_composition.dart';
-import 'package:bulbvpn/modules/main/presentation/widgets/simple_connect_screen.dart';
+import 'package:bulbvpn/modules/main/presentation/widgets/home_screen.dart';
 import 'package:bulbvpn/modules/main/presentation/widgets/server_sheet.dart';
 import 'package:bulbvpn/modules/main/presentation/widgets/vpngate_sheet.dart';
 import 'package:bulbvpn/modules/monetization/ad_banner.dart';
@@ -60,10 +60,39 @@ class _MainScreenState extends ConsumerState<MainScreen>
 
   DateTime? _connectedAt;
   String? _shownExitIp;
-  int? _prevByteIn;
-  int? _prevByteUp;
+
+  /// The last few one-second counter readings, per direction.
+  ///
+  /// The native counters do not move in a steady stream: a multi-second jump
+  /// arrives, then several flat seconds while the burst drains. A raw
+  /// one-second delta therefore reads `0 Kbps` for most of a real download or
+  /// upload, which is what made the gauge look broken. The window below reports
+  /// the average over the samples it holds, so the figure stays truthful while
+  /// traffic flows and still reaches zero within about five seconds of the last
+  /// byte.
+  final List<(DateTime, int)> _downSamples = [];
+  final List<(DateTime, int)> _upSamples = [];
+
+  void _pushSample(List<(DateTime, int)> samples, int bytes) {
+    samples.add((DateTime.now(), bytes));
+    if (samples.length > 5) samples.removeAt(0);
+  }
+
+  /// Bytes per second across the samples in [samples], or null while the
+  /// window is too short to divide by.
+  num? _windowRate(List<(DateTime, int)> samples, int bytes) {
+    if (samples.length < 2) return null;
+    final first = samples.first;
+    final seconds =
+        DateTime.now().difference(first.$1).inMilliseconds / 1000;
+    if (seconds < 0.5) return null;
+    final delta = bytes - first.$2;
+    if (delta < 0) return null;
+    return delta / seconds;
+  }
   String _sessionLabel = '00:00:00';
   String _downRateLabel = '—';
+  DateTime? _lastRateLogAt;
   String _upRateLabel = '—';
   String _clockLabel = _localClock();
   String _preparedLabel = '';
@@ -139,6 +168,23 @@ class _MainScreenState extends ConsumerState<MainScreen>
     try {
       await _vpnController!.initialize(container);
       log.addLog('[MainScreen] VPN controller initialized successfully');
+      // Resolve a server persisted from a previous launch against the freshly
+      // loaded catalog so the user's pick survives restarts.
+      if (ref.read(selectedServerProvider) == null) {
+        final savedIp = await SelectedServerNotifier.savedIp();
+        if (savedIp != null) {
+          final catalog = ref.read(serversProvider).valueOrNull ??
+              const <VpnServer>[];
+          for (final server in catalog) {
+            if (server.ip == savedIp) {
+              unawaited(
+                ref.read(selectedServerProvider.notifier).select(server),
+              );
+              break;
+            }
+          }
+        }
+      }
       final picked = ref.read(selectedServerProvider);
       if (picked != null) _applyServerConfig(picked);
       await _restoreLiveTunnel();
@@ -246,7 +292,6 @@ class _MainScreenState extends ConsumerState<MainScreen>
         ref.read(connectedRelayProvider.notifier).state = null;
         ref.read(softEtherHostProvider.notifier).state = null;
         _connectedAt = null;
-        _prevByteIn = null;
         log.addLog('[MainScreen] Cleared stale connected state');
       } else if (latest == ConnectionStatus.disconnected ||
           latest == ConnectionStatus.error ||
@@ -383,7 +428,7 @@ class _MainScreenState extends ConsumerState<MainScreen>
       );
     } catch (e) {
       log.addLog('[MainScreen] ERROR decoding server config: $e');
-      ref.read(selectedServerProvider.notifier).state = null;
+      unawaited(ref.read(selectedServerProvider.notifier).select(null));
       ctrl.clearServerConfig();
     }
   }
@@ -404,21 +449,29 @@ class _MainScreenState extends ConsumerState<MainScreen>
       _connectedAt ??= DateTime.now();
       final session = formatDuration(DateTime.now().difference(_connectedAt!));
       final byteIn = cs.totalDownload;
-      var down = _downRateLabel;
-      if (_prevByteIn != null && byteIn >= _prevByteIn!) {
-        down = formatMbps(byteIn - _prevByteIn!);
+      _pushSample(_downSamples, byteIn);
+      final downRate = _windowRate(_downSamples, byteIn);
+      final down = downRate == null ? _downRateLabel : formatMbps(downRate);
+      final nowForLog = DateTime.now();
+      final lastLog = _lastRateLogAt;
+      if (lastLog == null ||
+          nowForLog.difference(lastLog) >= const Duration(seconds: 10)) {
+        _lastRateLogAt = nowForLog;
+        log.addLog(
+          '[MainScreen] rate in=${byteIn}B samples=${_downSamples.length} '
+          'down=$down out=${cs.totalUpload}B hasUp=${cs.hasUpload} '
+          'up=$_upRateLabel',
+        );
       }
-      _prevByteIn = byteIn;
 
-      var up = _upRateLabel;
-      if (cs.hasUpload) {
-        if (_prevByteUp != null && cs.totalUpload >= _prevByteUp!) {
-          up = formatMbps(cs.totalUpload - _prevByteUp!);
-        }
-        _prevByteUp = cs.totalUpload;
-      } else {
+      String up;
+      if (!cs.hasUpload) {
         up = '—';
-        _prevByteUp = null;
+        _upSamples.clear();
+      } else {
+        _pushSample(_upSamples, cs.totalUpload);
+        final upRate = _windowRate(_upSamples, cs.totalUpload);
+        up = upRate == null ? _upRateLabel : formatMbps(upRate);
       }
 
       if (session != _sessionLabel ||
@@ -438,8 +491,8 @@ class _MainScreenState extends ConsumerState<MainScreen>
         _upRateLabel != '—' ||
         _clockLabel != clock) {
       _connectedAt = null;
-      _prevByteIn = null;
-      _prevByteUp = null;
+      _downSamples.clear();
+      _upSamples.clear();
       setState(() {
         _sessionLabel = '00:00:00';
         _downRateLabel = '—';
@@ -521,11 +574,11 @@ class _MainScreenState extends ConsumerState<MainScreen>
   }
 
   void _selectVpnGate() {
-    ref.read(selectedServerProvider.notifier).state = VpnGateRelay.featured;
+    unawaited(ref.read(selectedServerProvider.notifier).select(VpnGateRelay.featured));
   }
 
   void _connectVpnGate() {
-    ref.read(selectedServerProvider.notifier).state = VpnGateRelay.featured;
+    unawaited(ref.read(selectedServerProvider.notifier).select(VpnGateRelay.featured));
     _onConnectPressed();
   }
 
@@ -568,6 +621,19 @@ class _MainScreenState extends ConsumerState<MainScreen>
         visibleExit != null &&
         afterInfo != null &&
         afterInfo.ip == visibleExit.ip;
+    // With no tunnel the row shows the address this device already uses. The
+    // old copy ("IP not available yet") read like a broken lookup even when the
+    // lookup was fine and there was simply no exit to report.
+    final beforeInfo = ipWho.before;
+    final shownIp = live ? (visibleExit?.ip ?? '') : (beforeInfo?.ip ?? '');
+    final shownLocation = live
+        ? (visibleExit == null
+              ? 'checking exit…'
+              : (afterMatches ? _ipLocationLabel(afterInfo) : visibleExit.loc))
+        : (beforeInfo == null ? '' : _ipLocationLabel(beforeInfo));
+    final shownIsp = live
+        ? (afterMatches ? afterInfo.isp : '')
+        : (beforeInfo?.isp ?? '');
 
     // Push server picks into the controller.
     ref.listen(selectedServerProvider, (prev, next) {
@@ -597,15 +663,15 @@ class _MainScreenState extends ConsumerState<MainScreen>
         // so overwriting here would restart the clock on every resume and show
         // a session that never began.
         _connectedAt ??= DateTime.now();
-        _prevByteIn = null;
-        _prevByteUp = null;
+        _downSamples.clear();
+        _upSamples.clear();
         unawaited(_maybePromptTrial());
       } else if (prev == ConnectionStatus.connected &&
           next != ConnectionStatus.connected) {
         _connectedAt = null;
         _shownExitIp = null;
-        _prevByteIn = null;
-        _prevByteUp = null;
+        _downSamples.clear();
+        _upSamples.clear();
         setState(() {
           _sessionLabel = '00:00:00';
           _downRateLabel = '—';
@@ -645,10 +711,22 @@ class _MainScreenState extends ConsumerState<MainScreen>
     // check that cannot happen.
     final allowOnly =
         ref.watch(splitTunnelProvider).appliedMode == TunnelMode.allow;
+    // While live, the row must name the place traffic actually leaves from.
+    // The relay's catalog country is a claim of the operator, not the exit: a
+    // Romania relay can forward to a Japanese address. When the ipwho.is record
+    // matches the measured exit IP, that lookup is the answer.
+    final exitPlace = afterMatches
+        ? [
+            afterInfo.country.trim(),
+            afterInfo.city.trim(),
+          ].where((part) => part.isNotEmpty).join(' · ')
+        : '';
     // While live, only the relay that the native session reports may be shown.
     // The picker and the "fastest" hint are not evidence of where traffic exits.
     final relayLabel = live
-        ? (connectedRelay?.displayName ?? 'Connected relay')
+        ? (exitPlace.isNotEmpty
+              ? exitPlace
+              : (connectedRelay?.displayName ?? 'Connected relay'))
         : (selected?.publicLabel ??
               (fastest != null
                   ? 'Auto · ${fastest.publicLabel}'
@@ -665,6 +743,7 @@ class _MainScreenState extends ConsumerState<MainScreen>
     final pingServer = live ? connectedServer : (selected ?? fastest);
     final measured = pingServer == null ? null : pingState.byIp[pingServer.ip];
     final flagCode =
+        (live && afterMatches ? afterInfo.countryCode : null) ??
         (live ? connectedRelay?.code : null) ??
         _countryCode(selected ?? fastest) ??
         '';
@@ -699,11 +778,9 @@ class _MainScreenState extends ConsumerState<MainScreen>
       trafficLabel: formatVolume(live ? cs.totalDownload : 0),
       protocolLabel: live ? cs.protocol.label : 'Automatic',
       relayLabel: relayLabel,
-      exitIp: visibleExit?.ip ?? '',
-      exitLocation: visibleExit == null
-          ? (live ? 'checking exit…' : '')
-          : (afterMatches ? _ipLocationLabel(afterInfo) : visibleExit.loc),
-      exitIsp: afterMatches && afterInfo != null ? afterInfo.isp : '',
+      exitIp: shownIp,
+      exitLocation: shownLocation,
+      exitIsp: shownIsp,
       flagCode: flagCode,
       trustTier: live ? liveTier : tierServer?.trustTier,
       live: live,
@@ -723,7 +800,7 @@ class _MainScreenState extends ConsumerState<MainScreen>
         ? AdBanner(key: ValueKey('ad-$live'), horizontalInset: 0)
         : null;
 
-    return SimpleConnectScreen(
+    return HomeScreen(
       state: state,
       onConnect: _onConnectPressed,
       onOpenRelays: () => showServerSheet(context),

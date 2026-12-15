@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:bulbvpn/core/theme/simple_colors.dart';
 import 'package:bulbvpn/modules/core/softether_vpn.dart';
 import 'package:bulbvpn/modules/core/split_tunnel.dart';
 import 'package:bulbvpn/shared/providers/connection_state_provider.dart'

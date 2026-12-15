@@ -42,6 +42,17 @@ class _ConnectOrbState extends State<ConnectOrb>
     vsync: this,
     duration: const Duration(milliseconds: 1400),
   );
+  late final AnimationController _press = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 120),
+    lowerBound: 0.92,
+    upperBound: 1.0,
+    value: 1.0,
+  );
+  late final AnimationController _success = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 400),
+  );
 
   @override
   void initState() {
@@ -53,6 +64,10 @@ class _ConnectOrbState extends State<ConnectOrb>
   void didUpdateWidget(covariant ConnectOrb old) {
     super.didUpdateWidget(old);
     _sync();
+    if (widget.phase == AirPhase.connected &&
+        old.phase != AirPhase.connected) {
+      _success.forward(from: 0);
+    }
   }
 
   void _sync() {
@@ -71,6 +86,8 @@ class _ConnectOrbState extends State<ConnectOrb>
   void dispose() {
     _breathe.dispose();
     _spin.dispose();
+    _press.dispose();
+    _success.dispose();
     super.dispose();
   }
 
@@ -140,8 +157,11 @@ class _ConnectOrbState extends State<ConnectOrb>
         AirPhase.closing => 'Disconnecting',
         _ => 'Connect',
       },
-      child: GestureDetector(
+              child: GestureDetector(
         behavior: HitTestBehavior.opaque,
+        onTapDown: enabled ? (_) => _press.reverse() : null,
+        onTapUp: enabled ? (_) => _press.forward() : null,
+        onTapCancel: enabled ? () => _press.forward() : null,
         onTap: enabled
             ? () {
                 HapticFeedback.lightImpact();
@@ -149,12 +169,16 @@ class _ConnectOrbState extends State<ConnectOrb>
               }
             : null,
         child: AnimatedBuilder(
-          animation: Listenable.merge([_breathe, _spin]),
+          animation: Listenable.merge([_breathe, _spin, _press, _success]),
           builder: (context, child) {
             final pulse = widget.busy ? _breathe.value : 0.0;
-            return SizedBox(
-              width: 268,
-              height: 268,
+            final successScale = 1.0 +
+                Curves.elasticOut.transform(_success.value) * 0.08;
+            return Transform.scale(
+              scale: _press.value * successScale,
+              child: SizedBox(
+                width: 268,
+                height: 268,
               child: Stack(
                 alignment: Alignment.center,
                 children: [
@@ -242,7 +266,8 @@ class _ConnectOrbState extends State<ConnectOrb>
                   ),
                 ],
               ),
-            );
+            ),
+          );
           },
         ),
       ),
