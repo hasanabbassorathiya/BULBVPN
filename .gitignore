@@ -92,3 +92,6 @@ app.*.map.json
 /android_test_01_idle.jpg
 /-
 .gbrain-source
+
+# Xcode build output
+/ios/build/
