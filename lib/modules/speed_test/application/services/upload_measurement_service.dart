@@ -111,7 +111,7 @@ class UploadMeasurementService {
         await streamController.close();
       });
 
-      api.uploadTest(
+      await api.uploadTest(
         streamController.stream,
         contentLength: bytes,
         measurementId: measurementId,
@@ -157,7 +157,7 @@ class UploadMeasurementService {
         completer.completeError(Exception('Upload failed: $e'));
       });
 
-      return completer.future;
+      return await completer.future;
     } catch (e) {
       debugPrint('   ❌ Upload measurement error: $e');
       throw Exception('Upload failed: $e');
