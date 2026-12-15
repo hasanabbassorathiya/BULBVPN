@@ -463,6 +463,59 @@ void main() {
       );
     });
 
+    test('a dropped SoftEther tunnel releases the process VPN pin', () {
+      // Emulator, 14 Dec: after a VPN Gate session dropped, the process stayed
+      // bound to the VPN network SoftEtherVpnService.openTun() pinned. The TLS
+      // sweep then reported 0 relays alive and nothing dialled until the app
+      // process was restarted while the device still had working TCP.
+      expect(
+        RegExp(
+          r'private fun openTun[\s\S]{0,4000}?bindProcessToNetwork\(vpnNetwork\)',
+        ).hasMatch(softEtherKt),
+        isTrue,
+        reason: 'openTun no longer pins the process; the pin test is stale',
+      );
+      expect(
+        RegExp(
+          r'private fun releaseProcessPin\(\) \{[\s\S]{0,1600}?'
+          r'bindProcessToNetwork\(null\)',
+        ).hasMatch(softEtherKt),
+        isTrue,
+        reason: 'nothing clears the VPN network pin on teardown',
+      );
+      expect(
+        RegExp(
+          r'override fun onDestroy\(\)[\s\S]{0,900}?releaseProcessPin\(\)',
+        ).hasMatch(softEtherKt),
+        isTrue,
+        reason: 'onDestroy can still leave the process pinned to a dead VPN',
+      );
+      expect(
+        RegExp(
+          r'disengageLockdown\(\)\s*releaseProcessPin\(\)\s*'
+          r'stopForeground',
+        ).hasMatch(softEtherKt),
+        isTrue,
+        reason: 'shutdown no longer releases the pin before stopping',
+      );
+      expect(
+        RegExp(
+          r'clearProcessBinding\(\);\s*'
+          r'// One TUN only: a REALITY session',
+        ).hasMatch(controller),
+        isTrue,
+        reason: 'a new dial does not clear a stale pin before probing',
+      );
+      expect(
+        RegExp(
+          r'static Future<void> clearProcessBinding\(\) async \{[\s\S]{0,500}?'
+          r"invokeMethod<dynamic>\('unbindProcessFromVpn'\)",
+        ).hasMatch(softetherDart),
+        isTrue,
+        reason: 'the Dart helper no longer calls unbindProcessFromVpn',
+      );
+    });
+
     test('recovery never redials over a session that is up or being judged', () {
       // Emulator, 2 Nov: OpenVPN reached Connected with 64 KiB proven and the
       // pending recovery timer tore it down anyway. The throughput probe is

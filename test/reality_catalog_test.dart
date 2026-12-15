@@ -347,34 +347,49 @@ void main() {
     expect(relay.helloIsWide, isFalse);
   });
 
-  test(
-    'the head relay is dialled at every ladder shape before the next IP',
-    () {
-      final relays = [
-        RealityRelay.fromJson(_entry())!,
-        RealityRelay.fromJson(_entry(id: 'r2', host: '198.51.100.4'))!,
-      ];
-      final dials = RealityRelay.dialPlan(relays);
-      expect(dials.take(5).map((d) => d.fingerprint).toList(), [
-        'hellochrome_120',
-        'ios',
-        'hellochrome_106_shuffle',
-        'hellofirefox_120',
-        'hellosafari_16_0',
-      ]);
-      // Shape is systemic, address is per-relay: the second address is still
-      // reached, but with one narrow shape plus the published one rather than
-      // the whole ladder again.
-      expect(dials.length, 8);
-      expect(dials[3].host, '203.0.113.9');
-      expect(dials[3].fingerprint, 'hellofirefox_120');
-      expect(dials[4].fingerprint, 'hellosafari_16_0');
-      expect(dials[5].fingerprint, 'chrome');
-      expect(dials[6].host, '198.51.100.4');
-      expect(dials[6].fingerprint, 'hellochrome_120');
-      expect(dials[7].fingerprint, 'chrome');
-    },
-  );
+  test('every address is dialled once before any address gets a second shape',
+      () {
+    final relays = [
+      RealityRelay.fromJson(_entry())!,
+      RealityRelay.fromJson(_entry(id: 'r2', host: '198.51.100.4'))!,
+      RealityRelay.fromJson(_entry(id: 'r3', host: '198.51.100.5'))!,
+    ];
+    final dials = RealityRelay.dialPlan(relays);
+    // Breadth first: the whole catalog is reached at the narrow hello before
+    // the head relay is retried at a second shape. A dead address costs one
+    // dial, not the ladder, which is what lets the connect budget reach the
+    // relay behind it.
+    expect(
+      dials.take(3).map((d) => '${d.host} ${d.fingerprint}').toList(),
+      [
+        '203.0.113.9 hellochrome_120',
+        '198.51.100.4 hellochrome_120',
+        '198.51.100.5 hellochrome_120',
+      ],
+    );
+    // The head keeps one alternate shape, and the published wide hello is
+    // still dialled once per address.
+    expect(dials.length, 7);
+    expect(dials[3].host, '203.0.113.9');
+    expect(dials[3].fingerprint, 'ios');
+    expect(dials[4].host, '198.51.100.4');
+    expect(dials[4].fingerprint, 'chrome');
+  });
+
+  test('the head relay is never dialled at the whole ladder first', () {
+    final relay = RealityRelay.fromJson(_entry())!;
+    final second = RealityRelay.fromJson(
+      _entry(id: 'r2', host: '198.51.100.4'),
+    )!;
+    final dials = RealityRelay.dialPlan([relay, second]);
+    // The second address is reached within the first two dials; the ladder
+    // shapes after the first two only appear once every address is used.
+    expect(dials[1].host, '198.51.100.4');
+    expect(
+      dials.where((d) => d.host == '203.0.113.9').length,
+      lessThanOrEqualTo(3),
+    );
+  });
 
   test('a narrow published hello is not re-dialled as itself twice', () {
     final relay = RealityRelay.fromJson(
@@ -384,10 +399,8 @@ void main() {
     expect(dials.map((d) => d.fingerprint).toSet(), {
       'hellochrome_120',
       'ios',
-      'hellochrome_106_shuffle',
-      'hellofirefox_120',
-      'hellosafari_16_0',
     });
+    expect(dials, hasLength(3));
   });
 
   test('imported links are dialled exactly as their author wrote them', () {
@@ -417,14 +430,12 @@ void main() {
     () {
       final relay = RealityRelay.fromJson(_entry())!;
       final dials = RealityRelay.dialPlan([relay], preferredShape: 'ios');
-      // The measured answer goes first; the guess stays behind it as the
-      // insurance against a carrier that changed its mind mid-tunnel.
+      // The measured answer goes first; one alternate stays behind it as the
+      // insurance against a carrier that changed its mind mid-tunnel, and the
+      // published wide hello is still dialled once.
       expect(dials.map((d) => d.fingerprint).toList(), [
         'ios',
         'hellochrome_120',
-        'hellochrome_106_shuffle',
-        'hellofirefox_120',
-        'hellosafari_16_0',
         'chrome',
       ]);
     },
@@ -438,11 +449,13 @@ void main() {
         RealityRelay.fromJson(_entry(id: 'r2', host: '198.51.100.4'))!,
       ];
       final dials = RealityRelay.dialPlan(relays, preferredShape: 'ios');
-      expect(dials.length, 8);
-      expect(dials.skip(6).map((d) => '${d.host} ${d.fingerprint}').toList(), [
+      // Both addresses are dialled at the remembered hello before either is
+      // retried at another shape.
+      expect(dials.take(2).map((d) => '${d.host} ${d.fingerprint}').toList(), [
+        '203.0.113.9 ios',
         '198.51.100.4 ios',
-        '198.51.100.4 chrome',
       ]);
+      expect(dials.length, 5);
     },
   );
 
@@ -467,7 +480,9 @@ void main() {
       imported,
     ], preferredShape: 'hellochrome_106_shuffle');
     expect(dials.first.fingerprint, 'hellochrome_106_shuffle');
-    expect(dials.last.link, isNotNull);
-    expect(identical(dials.last, imported), isTrue);
+    // The imported link is dialled once, as written, and never rewritten.
+    final importedDial = dials.where((d) => d.link != null).toList();
+    expect(importedDial, hasLength(1));
+    expect(identical(importedDial.single, imported), isTrue);
   });
 }
