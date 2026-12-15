@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'package:crypto/crypto.dart' show sha256;
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
@@ -50,6 +51,22 @@ class RealityEngine {
   static const bulkProbeUrl =
       'https://speed.cloudflare.com/__down?bytes=524288';
 
+  /// Controlled HTTPS endpoint for exact payload + SHA-256 verification.
+  ///
+  /// Set via --dart-define=CONTROLLED_PROBE_URL=https://<mac-ip>:8443/probe
+  /// during Wi-Fi testing. When empty, the controlled probe is skipped and
+  /// the gate relies on the public bulk probe above.
+  static const controlledProbeUrl = String.fromEnvironment(
+    'CONTROLLED_PROBE_URL',
+    defaultValue: '',
+  );
+
+  /// Expected SHA-256 of the controlled endpoint payload.
+  /// Payload: "BULBVPN_CONTROLLED_PAYLOAD_128KB_" + "A" * 131040 (128 KB).
+  static const controlledProbeDigest =
+      '59dc55128154aba06751310ae192da426f0e54de569aaf8d98405270450e941c';
+  static const controlledProbeMinBytes = 128 * 1024;
+
   static const connectTimeout = Duration(seconds: 12);
   static const tunnelProbeTimeout = Duration(seconds: 10);
   static const _traceProbeTimeout = Duration(seconds: 6);
@@ -94,12 +111,30 @@ class RealityEngine {
   /// Status snapshots from the native service. One per second while connected.
   Stream<VlessStatus> get statuses => _events.stream;
 
+  DateTime? _lastStatsLogAt;
+
   void _onStatus(VlessStatus status) {
     _lastStatus = status;
     _lastEventAt = DateTime.now();
     if (status.connectionState == VlessConnectionState.disconnected) {
       _sessionActive = false;
       _activeRelayId = null;
+    }
+    // The home screen's DOWN/UP gauge is a delta of these two numbers, so a
+    // session that reports them as flat zero looks dead however much traffic
+    // the tunnel carries. One line every 15 s records what the native side
+    // actually said, which is the only way to tell "no traffic" from "no
+    // counter" in a captured log.
+    if (status.connectionState == VlessConnectionState.connected) {
+      final now = DateTime.now();
+      final last = _lastStatsLogAt;
+      if (last == null || now.difference(last) >= const Duration(seconds: 15)) {
+        _lastStatsLogAt = now;
+        _log.addLog(
+          '[RealityEngine] counter down=${status.download}B '
+          'up=${status.upload}B after ${status.duration}s',
+        );
+      }
     }
     if (!_events.isClosed) _events.add(status);
   }
@@ -248,20 +283,38 @@ class RealityEngine {
     Duration timeout = tunnelProbeTimeout,
   }) async {
     if (!_sessionActive) return null;
-    final traces = [
-      _fetch(traceProbeUrl, minBytes: 64, timeout: _traceProbeTimeout),
-      _fetch(traceProbeFallbackUrl, minBytes: 64, timeout: _traceProbeTimeout),
-    ];
-    if (!bulk) {
-      final trace = _preferTrace(await Future.wait(traces));
-      return _fromTrace(trace, trace);
-    }
-    final results = await Future.wait([
-      ...traces,
+    // The two 64-byte traces go first, and a failed trace ends the judgement.
+    // Any tunnel worth adopting forwards a 64-byte request; one that cannot is
+    // not a slow tunnel but a dead path, and waiting out the 128 KiB transfer
+    // behind it spent 10s of a 100s connect budget on an address the caller
+    // should have already moved past. That budget is what decides whether the
+    // one live relay in a dead catalog is ever reached.
+    final trace = _preferTrace(
+      await Future.wait([
+        _fetch(traceProbeUrl, minBytes: 64, timeout: _traceProbeTimeout),
+        _fetch(traceProbeFallbackUrl, minBytes: 64, timeout: _traceProbeTimeout),
+      ]),
+    );
+    if (!bulk || !trace.ok) return _fromTrace(trace, trace);
+    final bulkFetches = <Future<_Probe>>[
       _fetch(bulkProbeUrl, minBytes: _tunnelProbeMinBytes, timeout: timeout),
-    ]);
-    final trace = _preferTrace(results.sublist(0, 2));
-    return _fromTrace(trace, results[2]);
+    ];
+    if (controlledProbeUrl.isNotEmpty) {
+      bulkFetches.add(
+        _fetch(
+          controlledProbeUrl,
+          minBytes: controlledProbeMinBytes,
+          timeout: timeout,
+        ),
+      );
+    }
+    final transfers = await Future.wait(bulkFetches);
+    // Prefer the controlled probe (exact payload + digest) when available;
+    // fall back to the public bulk probe otherwise.
+    final transfer = controlledProbeUrl.isNotEmpty
+        ? transfers[1]
+        : transfers.first;
+    return _fromTrace(trace, transfer);
   }
 
   static TunnelProbe _fromTrace(_Probe trace, _Probe transfer) {
@@ -392,36 +445,67 @@ class RealityEngine {
         error: 'http ${response.statusCode}',
       );
     }
-    final drained = await _drain(response, minBytes, progress);
+    // Check for controlled endpoint digest header.
+    final expectedDigest = response.headers.value('x-payload-digest');
+    final drained = await _drain(
+      response,
+      minBytes,
+      progress,
+      collectAll: expectedDigest != null,
+    );
     watch.stop();
     final exit = _traceExit(drained.head);
+    // Verify SHA-256 digest if the endpoint provided one.
+    var digestOk = true;
+    if (expectedDigest != null && drained.fullPayload != null) {
+      final computed = sha256.convert(drained.fullPayload!).toString();
+      digestOk = computed == expectedDigest;
+      if (!digestOk) {
+        _log.addLog(
+          '[RealityEngine] digest mismatch: expected $expectedDigest, '
+          'got $computed',
+        );
+      }
+    }
+    final ok = drained.bytes >= minBytes && digestOk;
     return _Probe(
-      ok: drained.bytes >= minBytes,
+      ok: ok,
       ms: watch.elapsedMilliseconds,
       bytes: drained.bytes,
       dnsMs: dnsMs,
       exitIp: exit.$1,
       exitCountry: exit.$2,
-      error: drained.bytes >= minBytes ? null : 'only ${drained.bytes} bytes',
+      error: ok
+          ? null
+          : (digestOk
+              ? 'only ${drained.bytes} bytes'
+              : 'digest mismatch'),
     );
   }
 
   /// Reads at most [limit] bytes, so a healthy fast path does not download the
   /// whole body and a stalled one is cut off by the caller's timeout. The head
   /// is kept because the trace body names the exit address traffic used.
-  Future<({int bytes, String head})> _drain(
+  Future<({int bytes, String head, List<int>? fullPayload})> _drain(
     HttpClientResponse response,
     int limit,
-    _Progress progress,
-  ) async {
+    _Progress progress, {
+    bool collectAll = false,
+  }) async {
     final head = BytesBuilder(copy: false);
+    final payload = collectAll ? BytesBuilder(copy: false) : null;
     await for (final chunk in response) {
       progress.bytes += chunk.length;
       if (head.length < 512) head.add(chunk);
-      if (progress.bytes >= limit) break;
+      if (collectAll) payload!.add(chunk);
+      if (!collectAll && progress.bytes >= limit) break;
     }
     final text = utf8.decode(head.takeBytes(), allowMalformed: true);
-    return (bytes: progress.bytes, head: text);
+    return (
+      bytes: progress.bytes,
+      head: text,
+      fullPayload: payload?.takeBytes(),
+    );
   }
 
   static (String?, String?) _traceExit(String body) {
@@ -512,6 +596,25 @@ class RealityEngine {
       await Future<void>.delayed(const Duration(milliseconds: 400));
     } finally {
       await sub.cancel();
+    }
+    await _unbindProcess();
+  }
+
+  /// Releases the process-wide pin that [start] takes with `bindProcessToVpn`.
+  ///
+  /// Without this the process keeps sending every socket into a VPN network
+  /// that no longer exists: the next REALITY dial times out, the VPN Gate TLS
+  /// sweep finds no relay alive, and the app looks broken until it restarts.
+  Future<void> _unbindProcess() async {
+    if (!Platform.isAndroid) return;
+    try {
+      const channel = MethodChannel('app.bulbvpn.com/softether');
+      await channel.invokeMethod('unbindProcessFromVpn').timeout(
+        const Duration(seconds: 3),
+        onTimeout: () => false,
+      );
+    } catch (e) {
+      _log.addLog('[RealityEngine] unbindProcessFromVpn failed: $e');
     }
   }
 

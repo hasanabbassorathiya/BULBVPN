@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:bulbvpn/core/data/local/vpn_data/vpn_data.dart';
 import 'package:bulbvpn/modules/core/vpn_service.dart';
 import 'package:bulbvpn/shared/providers/connection_state_provider.dart';
+import 'package:bulbvpn/shared/providers/vpn_telemetry_provider.dart';
 import 'package:bulbvpn/shared/providers/connect_trace_provider.dart';
 import 'package:bulbvpn/shared/providers/data_proof_provider.dart';
 import 'package:bulbvpn/shared/providers/flow_line_provider.dart';
@@ -26,6 +27,7 @@ import 'package:bulbvpn/modules/core/network_identity.dart';
 import 'package:bulbvpn/modules/core/relay_memory.dart';
 import 'package:bulbvpn/modules/core/android_dial_policy.dart';
 import 'package:bulbvpn/modules/core/home_region.dart';
+import 'package:bulbvpn/modules/core/protocol_preference.dart';
 import 'package:bulbvpn/modules/core/reality/reality_engine.dart';
 import 'package:bulbvpn/modules/core/reality/reality_health.dart';
 import 'package:bulbvpn/modules/core/reality/reality_selection.dart';
@@ -1670,22 +1672,39 @@ class VpnController {
         realityStreak: realityStreak,
         remaining: _budgetRemaining,
       );
+      // The Protocol setting on the settings screen is a promise, not a hint.
+      // It was never read here, so pinning REALITY (or VPN Gate) still dialled
+      // the other engine first. A pinned engine is the only one dialled.
+      final preferred = await ProtocolPreferenceStore.load();
+      final pinnedReality = preferred == PreferredProtocol.reality;
+      final pinnedSoftEther = preferred == PreferredProtocol.softether;
+      final softEtherFirst = pinnedReality
+          ? false
+          : pinnedSoftEther
+          ? policy.softEtherDials > 0
+          : policy.softEtherFirst;
+      final realityAllowed = !pinnedSoftEther;
       _log.addLog(
         '[VpnController] Android dial order: '
-        '${policy.softEtherFirst ? 'SoftEther -> REALITY' : 'REALITY -> SoftEther'} '
+        '${softEtherFirst ? 'SoftEther -> REALITY' : 'REALITY -> SoftEther'} '
         '(softether streak=$softEtherStreak, reality streak=$realityStreak, '
         'softether phase=${policy.softEtherPhase.inSeconds}s/'
-        '${policy.softEtherDials} dials, imported=${_serverConfig != null})',
+        '${policy.softEtherDials} dials, imported=${_serverConfig != null}, '
+        'preferred=${preferred.label})',
       );
       // A stopped/queued press is a user action, not a failure.
       if (_manualDisconnect || _connectQueued) return;
+      // A dropped SoftEther tunnel can leave the process pinned to its dead
+      // VPN network; every probe and dial from here would then time out and
+      // the TLS sweep would report 0 relays alive until an app restart.
+      await SoftEtherVpn.clearProcessBinding();
       // One TUN only: a REALITY session from an earlier press must be gone
       // before the native SoftEther service installs its own interface.
       try {
         await RealityEngine.instance.stop();
       } catch (_) {}
 
-      if (policy.softEtherFirst) {
+      if (softEtherFirst) {
         if (await _tryAppleSoftEther(
           container,
           connectionNotifier,
@@ -1715,7 +1734,8 @@ class VpnController {
         }
       }
 
-      if (await _tryReality(container, connectionNotifier)) {
+      if (realityAllowed &&
+          await _tryReality(container, connectionNotifier)) {
         return;
       }
       if (_manualDisconnect || _connectQueued) return;
@@ -1725,7 +1745,9 @@ class VpnController {
         softEtherStreak: softEtherStreak,
         remaining: _budgetRemaining,
       );
-      if (!policy.softEtherFirst && fallback.softEtherDials > 0) {
+      if (!softEtherFirst &&
+          !pinnedReality &&
+          fallback.softEtherDials > 0) {
         // REALITY ran first and failed; give VPN Gate the rest of the budget.
         if (await _tryAppleSoftEther(
           container,
@@ -1856,6 +1878,9 @@ class VpnController {
     required bool holdEngine,
   }) async {
     connectionNotifier.holdEngineEvents(holdEngine);
+    if (engine == 'softether') {
+      connectionNotifier.markActiveProtocol(TunnelProtocol.softEther);
+    }
     if (container.read(connectionStateProvider).status ==
         ConnectionStatus.analyzing) {
       connectionNotifier.setConnected();
@@ -3076,6 +3101,16 @@ class VpnController {
           '${probe?.elapsedMs ?? 0}ms, rtt ${probe?.traceMs ?? 0}ms, '
           '${probe?.error ?? 'no probe'}); trying the next relay',
         );
+        try {
+          _container?.read(vpnTelemetryProvider.notifier).state =
+              VpnTelemetry(
+                fingerprint: relay.fingerprint,
+                relay: relay.endpoint,
+                bytes: probe?.bytes ?? 0,
+                latencyMs: probe?.elapsedMs ?? 0,
+                result: 'blocked',
+              );
+        } catch (_) {}
         await RealityEngine.instance.stop();
         // Android needs a moment to release the previous interface; starting
         // the next relay against a half-torn-down service is what produced
@@ -3096,6 +3131,15 @@ class VpnController {
                 '${probe.exitIp ?? 'unknown'} ${probe.exitCountry ?? ''})'
             .trimRight(),
       );
+      try {
+        _container?.read(vpnTelemetryProvider.notifier).state = VpnTelemetry(
+          fingerprint: relay.fingerprint,
+          relay: relay.endpoint,
+          bytes: probe.bytes,
+          latencyMs: probe.elapsedMs,
+          result: 'connected',
+        );
+      } catch (_) {}
       await _markRealityConnected(
         container,
         connectionNotifier,

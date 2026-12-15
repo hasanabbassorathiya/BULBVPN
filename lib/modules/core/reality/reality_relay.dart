@@ -147,32 +147,43 @@ class RealityRelay {
   /// True when this relay's own fingerprint sends a hello the network may split.
   bool get helloIsWide => wideHelloShapes.contains(fingerprint);
 
+  /// Shapes the head relay is dialled at before the plan moves to the next
+  /// address. Two is enough to keep asking the shape question, and small
+  /// enough that a dead address cannot eat the connect budget.
+  static const _headShapeLimit = 2;
+
   /// The dial plan for one connect pass: relays in order, each at the hello
   /// shapes worth trying.
   ///
   /// The address and the ClientHello shape are two different failure axes. A
   /// carrier that drops the shape blackholes every relay at once, so walking
   /// IPs alone can never fix it; a carrier that blocks an IP needs the walk.
-  /// The first relay therefore gets the whole ladder, which answers the shape
-  /// question in one place, and later relays get the narrow hello followed by
-  /// whatever their author published. Imported links keep the knobs the user
-  /// pasted — rewriting a fingerprint there would override a deliberate
-  /// choice, so each is dialled once as-is.
+  ///
+  /// The plan is breadth first: every address gets one dial before any address
+  /// gets a second. Community relays die one address at a time, and the connect
+  /// budget is about 100s, where one handshake plus its data gate costs 6-13s.
+  /// Walking the five-shape ladder on the first relay could therefore spend the
+  /// whole press on one dead IP and never reach the live relay behind it — the
+  /// exact symptom users report as "it never connects". The head keeps two
+  /// shapes so the ladder question is still asked in one place, later relays
+  /// are dialled at the shape this network proved (or the narrow first shape),
+  /// and a relay whose author published a wide hello still gets that hello once.
+  ///
+  /// Imported links keep the knobs the user pasted — rewriting a fingerprint
+  /// there would override a deliberate choice, so each is dialled once as-is.
   ///
   /// [preferredShape] is the hello this network last carried a verified
   /// transfer. It leads, because a shape that moved bytes is evidence and the
-  /// ladder is a guess; the head still walks the ladder behind it so a carrier
-  /// that starts dropping the remembered hello is caught here rather than
-  /// failing every address in the plan.
+  /// ladder is a guess.
   static List<RealityRelay> dialPlan(
     List<RealityRelay> queue, {
     String preferredShape = '',
   }) {
-    final dials = <RealityRelay>[];
+    final perRelay = <List<RealityRelay>>[];
     for (var i = 0; i < queue.length; i++) {
       final relay = queue[i];
       if (relay.link != null) {
-        dials.add(relay);
+        perRelay.add([relay]);
         continue;
       }
       final shapes = <String>[];
@@ -180,30 +191,28 @@ class RealityRelay {
         if (shape.isNotEmpty && !shapes.contains(shape)) shapes.add(shape);
       }
 
-      if (preferredShape.isNotEmpty) {
-        add(preferredShape);
-        // A remembered hello settles the shape question, so only the head
-        // keeps the ladder behind it — the insurance against a carrier that
-        // changed its mind. Later relays are dialled at the one shape this
-        // network already proved, because walking addresses is the only
-        // question left for them.
-        if (i == 0) {
-          for (final shape in handshakeLadder) {
-            add(shape);
-          }
-        }
-      } else {
-        for (final shape in handshakeLadder) {
-          add(shape);
-          // Only the head relay is worth three shapes: it is the one place the
-          // ladder question gets answered, and the budget is shared with the
-          // SoftEther fallback.
-          if (i > 0) break;
-        }
+      final limit = i == 0 ? _headShapeLimit : 1;
+      if (preferredShape.isNotEmpty) add(preferredShape);
+      for (final shape in handshakeLadder) {
+        if (shapes.length >= limit) break;
+        add(shape);
       }
-      if (relay.helloIsWide || i > 0) add(relay.fingerprint);
-      for (final shape in shapes) {
-        dials.add(relay.withHelloShape(shape));
+      // The shape the relay's author published is kept as the last dial of
+      // that address, so a deliberate wide hello is never silently dropped.
+      if (relay.helloIsWide) add(relay.fingerprint);
+      perRelay.add([for (final shape in shapes) relay.withHelloShape(shape)]);
+    }
+
+    // Interleave: every address at its first shape, then every address still
+    // holding a second one. A dead IP costs one dial, not the whole ladder.
+    var depth = 0;
+    for (final list in perRelay) {
+      if (list.length > depth) depth = list.length;
+    }
+    final dials = <RealityRelay>[];
+    for (var shapeIndex = 0; shapeIndex < depth; shapeIndex++) {
+      for (final list in perRelay) {
+        if (shapeIndex < list.length) dials.add(list[shapeIndex]);
       }
     }
     return dials;

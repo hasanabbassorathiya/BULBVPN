@@ -112,7 +112,6 @@ class ConnectionStateNotifier extends StateNotifier<ConnectionState> {
   StreamSubscription? _statusSub;
   Timer? _statsTimer;
   bool _holdEngineEvents = false;
-  DateTime? _ignoreDisconnectUntil;
   DateTime? _connectedAt;
   DateTime? _lastEngineCheck;
   int _engineMisses = 0;
@@ -124,7 +123,6 @@ class ConnectionStateNotifier extends StateNotifier<ConnectionState> {
   /// The OS tunnel is already up. Ignore a stale `disconnected` replay
   /// from the engine while the UI catches up.
   void adoptLiveTunnel({required bool holdEngine}) {
-    _ignoreDisconnectUntil = DateTime.now().add(const Duration(seconds: 4));
     holdEngineEvents(holdEngine);
     if (!holdEngine) {
       state = state.copyWith(protocol: TunnelProtocol.softEther);
@@ -165,8 +163,21 @@ class ConnectionStateNotifier extends StateNotifier<ConnectionState> {
   /// CONNECTED arrives once per second and carries cumulative traffic. A
   /// DISCONNECTED after the session was adopted means the service died or was
   /// stopped from its notification, which is a real drop.
+  DateTime? _lastRealityStatsLogAt;
+
   void onRealityStatus(VlessStatus status) {
     if (!_realityActive) return;
+    final now = DateTime.now();
+    final lastLog = _lastRealityStatsLogAt;
+    if (status.connectionState == VlessConnectionState.connected &&
+        (lastLog == null ||
+            now.difference(lastLog) >= const Duration(seconds: 10))) {
+      _lastRealityStatsLogAt = now;
+      Log().addLog(
+        '[ConnectionStateNotifier] REALITY stats down=${status.download}B '
+        'up=${status.upload}B (state down=${state.totalDownload}B)',
+      );
+    }
     switch (status.connectionState) {
       case VlessConnectionState.connected:
         _realityMisses = 0;
@@ -215,6 +226,17 @@ class ConnectionStateNotifier extends StateNotifier<ConnectionState> {
       }
     } else if (state.protocol == TunnelProtocol.softEther) {
       state = state.copyWith(protocol: TunnelProtocol.none);
+    }
+  }
+
+  /// Names the engine that owns the live session without changing the hold
+  /// flag. The Android SoftEther path claims its tunnel with `holdEngine`
+  /// false, so [holdEngineEvents] left `protocol` at `none`; the data-plane
+  /// watchdog skips a session with no protocol, and the status line fell back
+  /// to "Checking your traffic…" once the first proof expired.
+  void markActiveProtocol(TunnelProtocol protocol) {
+    if (state.protocol != protocol) {
+      state = state.copyWith(protocol: protocol);
     }
   }
 
@@ -288,8 +310,15 @@ class ConnectionStateNotifier extends StateNotifier<ConnectionState> {
         }
         if (_holdEngineEvents) {
           final total = await SoftEtherVpn.bytesReceived();
-          if (total != state.totalDownload || state.hasUpload) {
-            state = state.copyWith(totalDownload: total, hasUpload: false);
+          final sent = await SoftEtherVpn.bytesSent();
+          if (total != state.totalDownload ||
+              sent != state.totalUpload ||
+              !state.hasUpload) {
+            state = state.copyWith(
+              totalDownload: total,
+              totalUpload: sent,
+              hasUpload: true,
+            );
           }
         } else {
           await _vpnService.refreshTunnelStatistics();
@@ -302,6 +331,9 @@ class ConnectionStateNotifier extends StateNotifier<ConnectionState> {
             state = state.copyWith(
               totalDownload: down,
               totalUpload: up,
+              // The native snapshot carries both directions now, so a live
+              // VPN Gate session can report an upload rate instead of a
+              // hard-coded 0 Kbps.
               hasUpload: live,
             );
           }

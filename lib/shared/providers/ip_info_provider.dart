@@ -1,11 +1,9 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:bulbvpn/modules/core/network_watch.dart';
 import 'package:bulbvpn/services/ip_who_is.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:http/http.dart' as http;
 
 import 'connection_state_provider.dart';
 import 'exit_ip_provider.dart';
@@ -117,17 +115,7 @@ class IpWhoNotifier extends StateNotifier<IpWhoState> {
     }
   }
 
-  static const _url = 'https://ipwho.is/';
   static const _timeout = Duration(seconds: 8);
-  // Cloudflare's trace endpoint is not rate-limited and answers quickly from
-  // Iranian carriers, where ipwho.is is often the request that never returns.
-  // It carries the IP and country code; ipwho.is still supplies the city/ISP
-  // when its one-per-minute window allows.
-  static const _traceUrls = <String>[
-    'https://1.1.1.1/cdn-cgi/trace',
-    'https://www.cloudflare.com/cdn-cgi/trace',
-  ];
-  static const _traceTimeout = Duration(seconds: 6);
 
   // ipwho.is enforces a per-account rate limit (~1 successful request per
   // minute on the free tier; 429 with "retry after 60 seconds" otherwise).
@@ -139,6 +127,12 @@ class IpWhoNotifier extends StateNotifier<IpWhoState> {
   final Ref _ref;
   int _generation = 0;
 
+  /// A lookup skipped for the rate-limit window with nothing cached left the
+  /// home card on "IP not available yet" until the next network change or a
+  /// restart, because only a state change ever asked again. This timer asks
+  /// once more when the window opens.
+  Timer? _retryTimer;
+
   /// [force] is for the user-initiated refresh: it skips the rate-limit
   /// window instead of waiting up to a minute for the next allowed lookup.
   Future<void> refresh({
@@ -147,6 +141,24 @@ class IpWhoNotifier extends StateNotifier<IpWhoState> {
     bool force = false,
   }) {
     return _fetch(replaceAfter: after, replaceBefore: before, force: force);
+  }
+
+  void _scheduleRetry({required bool replaceBefore}) {
+    if (_retryTimer != null) return;
+    final wait = _minInterval - DateTime.now().difference(_lastAttemptAt);
+    _retryTimer = Timer(wait.isNegative ? Duration.zero : wait, () {
+      _retryTimer = null;
+      if (!mounted) return;
+      if (replaceBefore && state.before != null) return;
+      unawaited(_fetch(replaceBefore: replaceBefore));
+    });
+  }
+
+  @override
+  void dispose() {
+    _retryTimer?.cancel();
+    _retryTimer = null;
+    super.dispose();
   }
 
   void _applyCached({required bool replaceBefore, required int gen}) {
@@ -203,23 +215,10 @@ class IpWhoNotifier extends StateNotifier<IpWhoState> {
       return state.after != null;
     }
     final gen = ++_generation;
-    if (replaceBefore) {
-      // Trace first: it has no per-minute limit, so a network change always
-      // produces the current address instead of the cached one.
-      final traced = await _trace();
-      if (gen != _generation) return false;
-      if (traced != null) {
-        state = IpWhoState(before: traced, after: state.after);
-        debugPrint(
-          '[IpWho] BEFORE traced ${traced.ip} (${traced.countryCode})',
-        );
-        unawaited(_enrichBefore(traced, gen));
-        return true;
-      }
-    }
     final since = DateTime.now().difference(_lastAttemptAt);
     if (!force && since < _minInterval) {
       _applyCached(replaceBefore: replaceBefore, gen: gen);
+      if (_lastGoodInfo == null) _scheduleRetry(replaceBefore: replaceBefore);
       return replaceBefore && _lastGoodInfo != null;
     }
     _lastAttemptAt = DateTime.now();
@@ -247,53 +246,6 @@ class IpWhoNotifier extends StateNotifier<IpWhoState> {
     return false;
   }
 
-  /// Adds city/ISP detail without ever delaying the IP itself. The rate-limit
-  /// window belongs to ipwho.is, not to this refresh.
-  Future<void> _enrichBefore(PublicIpInfo traced, int gen) async {
-    final since = DateTime.now().difference(_lastAttemptAt);
-    if (since < _minInterval) return;
-    _lastAttemptAt = DateTime.now();
-    final info = await _attempt(ip: traced.ip);
-    if (info == null || !info.success || info.ip != traced.ip) return;
-    if (gen != _generation || state.before?.ip != traced.ip) return;
-    _lastGoodInfo = info;
-    state = IpWhoState(before: info, after: state.after);
-    debugPrint(
-      '[IpWho] BEFORE enriched ${info.ip} '
-      '(${info.countryCode}/${info.city})',
-    );
-  }
-
-  Future<PublicIpInfo?> _trace() async {
-    for (final url in _traceUrls) {
-      try {
-        final res = await http.get(Uri.parse(url)).timeout(_traceTimeout);
-        if (res.statusCode != 200 || res.body.isEmpty) continue;
-        String? ip;
-        var loc = '';
-        for (final line in const LineSplitter().convert(res.body)) {
-          final i = line.indexOf('=');
-          if (i <= 0) continue;
-          final key = line.substring(0, i);
-          if (key == 'ip') ip = line.substring(i + 1).trim();
-          if (key == 'loc') loc = line.substring(i + 1).trim();
-        }
-        if (ip == null || ip.isEmpty) continue;
-        return PublicIpInfo(
-          ip: ip,
-          country: '',
-          countryCode: loc,
-          region: '',
-          city: '',
-          isp: '',
-          success: true,
-        );
-      } catch (e) {
-        debugPrint('[IpWho] trace failed via $url: $e');
-      }
-    }
-    return null;
-  }
 
   // Delegates the HTTP fetch to the testable IpWhoIsService.
   final _ipWhoIs = IpWhoIsService(timeout: _timeout);

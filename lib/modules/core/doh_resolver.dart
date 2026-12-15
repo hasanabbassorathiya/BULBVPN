@@ -4,7 +4,7 @@ import 'dart:io';
 /// Resolves a hostname to an IP address using DNS over HTTPS (DoH).
 /// Uses Cloudflare's DoH endpoint, which is reachable through the VPN proxy.
 class DohResolver {
-  static const _dohUrl = 'https://cloudflare-dns.com/dns-query';
+  static const _dohUrl = 'https://1.1.1.1/dns-query';
 
   /// Resolves [hostname] to a list of IP addresses using DoH.
   /// Returns an empty list on failure.
@@ -15,6 +15,7 @@ class DohResolver {
         Uri.parse('$_dohUrl?name=$hostname&type=A'),
       );
       request.headers.set('Accept', 'application/dns-json');
+      request.headers.set('Host', 'cloudflare-dns.com');
       final response = await request.close();
       if (response.statusCode != 200) {
         await response.drain<void>();
