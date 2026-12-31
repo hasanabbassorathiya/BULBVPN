@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'package:bulbvpn/core/theme/app_text_styles.dart';
 import 'package:bulbvpn/core/theme/simple_colors.dart';
+import 'package:bulbvpn/design/components/screenshot_mask.dart';
 import 'package:bulbvpn/design/tokens.dart';
 
 /// Card showing the exit IP, location and ISP resolved via ipwho.is.
@@ -28,6 +29,10 @@ class IpCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = context.simple;
     final reduce = MediaQuery.disableAnimationsOf(context);
+    // Capture builds redact the real address so no screenshot or site image
+    // ever ships a user's IP or location. Normal builds are unaffected.
+    final shownIp = ScreenshotMask.maskIp(ip);
+    final shownLocation = ScreenshotMask.maskLocation(location);
     return Container(
       key: IpCard.cardKey,
       // A short exit line (just the country code) must not shrink the card
@@ -82,7 +87,7 @@ class IpCard extends StatelessWidget {
                 ],
               )
             : Column(
-                key: ValueKey('ip-$ip'),
+                key: ValueKey('ip-$shownIp'),
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -102,7 +107,7 @@ class IpCard extends StatelessWidget {
                     fit: BoxFit.scaleDown,
                     alignment: Alignment.centerLeft,
                     child: Text(
-                      ip,
+                      shownIp,
                       maxLines: 1,
                       style: AppTextStyles.monoValue(
                         color: s.ink,
@@ -111,10 +116,10 @@ class IpCard extends StatelessWidget {
                       ),
                     ),
                   ),
-                  if (location.isNotEmpty) ...[
+                  if (shownLocation.isNotEmpty) ...[
                     const SizedBox(height: 2),
                     Text(
-                      location,
+                      shownLocation,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: AppTextStyles.body(color: s.inkSoft, size: 12),

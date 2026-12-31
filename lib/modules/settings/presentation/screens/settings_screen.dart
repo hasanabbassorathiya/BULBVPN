@@ -20,7 +20,9 @@ import 'package:bulbvpn/modules/monetization/private_app.dart';
 import 'package:bulbvpn/modules/settings/presentation/screens/logs_screen.dart';
 import 'package:bulbvpn/modules/settings/presentation/screens/routing_screen.dart';
 import 'package:bulbvpn/shared/layout/navbar/widgets/introduction_dialog.dart';
+import 'package:bulbvpn/shared/services/app_review_service.dart';
 import 'package:bulbvpn/shared/services/firebase_analytics_service.dart';
+import 'package:bulbvpn/shared/services/update_service.dart';
 import 'package:bulbvpn/shared/simple/simple_header.dart';
 import 'package:bulbvpn/shared/simple/simple_note.dart';
 import 'package:bulbvpn/shared/simple/simple_section.dart';
@@ -166,6 +168,13 @@ class SettingsScreen extends ConsumerWidget {
                     value: 'COPY',
                     onTap: () => _share(context, ref.read(authProvider).userId),
                   ),
+                  SimpleTermRow(
+                    title: 'Rate BULBVPN',
+                    sub: 'Tell the store how it works for you',
+                    value: 'REVIEW',
+                    onTap: () => AppReviewService().requestNow(),
+                  ),
+                  _UpdateRow(type: type),
                   SimpleTermRow(
                     title: 'Privacy',
                     value: 'OPEN',
@@ -406,6 +415,48 @@ class _VersionRow extends StatelessWidget {
           onLongPress: () => Navigator.of(
             context,
           ).push(MaterialPageRoute<void>(builder: (_) => const LogsScreen())),
+        );
+      },
+    );
+  }
+}
+
+/// Checks the published version manifest once and, when a newer build exists,
+/// offers to open the store. Silent on failure — an unreachable manifest never
+/// nags the user.
+class _UpdateRow extends StatefulWidget {
+  const _UpdateRow({required this.type});
+
+  final SimpleType type;
+
+  @override
+  State<_UpdateRow> createState() => _UpdateRowState();
+}
+
+class _UpdateRowState extends State<_UpdateRow> {
+  late final Future<UpdateCheck> _future = UpdateService().check();
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<UpdateCheck>(
+      future: _future,
+      builder: (context, snapshot) {
+        final check = snapshot.data;
+        if (check == null || check.state == UpdateState.unknown) {
+          return const SizedBox.shrink();
+        }
+        if (check.state == UpdateState.upToDate) {
+          return SimpleTermRow(
+            title: 'App update',
+            sub: 'You are on the latest version',
+            value: 'UP TO DATE',
+          );
+        }
+        return SimpleTermRow(
+          title: 'Update available',
+          sub: 'Version ${check.latest} is published',
+          value: 'GET',
+          onTap: () => UpdateService().openStore(),
         );
       },
     );

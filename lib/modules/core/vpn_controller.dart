@@ -17,6 +17,7 @@ import 'package:bulbvpn/shared/providers/data_proof_provider.dart';
 import 'package:bulbvpn/shared/providers/flow_line_provider.dart';
 import 'package:bulbvpn/shared/providers/group_provider.dart';
 import 'package:bulbvpn/shared/providers/logs_provider.dart';
+import 'package:bulbvpn/shared/services/app_review_service.dart';
 import 'package:bulbvpn/shared/services/firebase_analytics_service.dart';
 import 'package:bulbvpn/shared/services/vibration_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -2076,6 +2077,8 @@ class VpnController {
         _connectElapsedSeconds(),
       );
     } catch (_) {}
+    // A completed session is the signal that earns a store-review prompt.
+    unawaited(AppReviewService().noteSession());
   }
 
   /// SoftEther TLS reachability sweep: asks which targets in [targets] are

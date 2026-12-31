@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:bulbvpn/core/theme/app_text_styles.dart';
 import 'package:bulbvpn/core/theme/simple_colors.dart';
+import 'package:bulbvpn/design/components/screenshot_mask.dart';
 import 'package:bulbvpn/modules/core/reality/reality_engine.dart';
 import 'package:bulbvpn/modules/core/reality/reality_relay.dart';
 import 'package:bulbvpn/modules/core/reality/relay_link.dart';
@@ -153,14 +154,18 @@ class _ServerSheetState extends ConsumerState<ServerSheet> {
     final ipWho = ref.read(ipWhoProvider);
     final after = ipWho.after;
     if (after == null || after.ip.isEmpty) return '';
-    final parts = [after.city, after.country]
+    // Capture builds redact the real exit address and location.
+    final ip = ScreenshotMask.maskIp(after.ip);
+    final city = ScreenshotMask.maskLocation(after.city);
+    final country = ScreenshotMask.maskLocation(after.country);
+    final parts = [city, country]
         .where((s) => s.trim().isNotEmpty)
         .join(', ');
     final isp = after.isp.trim();
-    if (parts.isEmpty && isp.isEmpty) return after.ip;
-    if (isp.isEmpty) return '$parts · ${after.ip}';
-    if (parts.isEmpty) return '$isp · ${after.ip}';
-    return '$parts · $isp · ${after.ip}';
+    if (parts.isEmpty && isp.isEmpty) return ip;
+    if (isp.isEmpty) return '$parts · $ip';
+    if (parts.isEmpty) return '$isp · $ip';
+    return '$parts · $isp · $ip';
   }
 
   /// A live or starting tunnel owns the radio and the routing table. A probe
