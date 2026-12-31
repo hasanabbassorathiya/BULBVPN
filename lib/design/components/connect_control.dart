@@ -5,8 +5,8 @@ import 'package:bulbvpn/core/theme/simple_colors.dart';
 import 'package:bulbvpn/shared/air/air_phase.dart';
 import 'package:bulbvpn/design/tokens.dart';
 
-/// The one action on the home face: a large gradient disc that scales on
-/// press and springs on connect success.
+/// The one action on the home face: a large disc that scales on press, springs
+/// when the tunnel comes up, and breathes softly while a dial is in flight.
 class ConnectControl extends StatefulWidget {
   const ConnectControl({
     super.key,
@@ -29,7 +29,7 @@ class ConnectControl extends StatefulWidget {
 }
 
 class _ConnectControlState extends State<ConnectControl>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   late final AnimationController _press = AnimationController(
     vsync: this,
     duration: BulbMotion.fast,
@@ -38,9 +38,52 @@ class _ConnectControlState extends State<ConnectControl>
     value: 1.0,
   );
 
+  /// Drives the spring that lands when the tunnel comes up. Value 0 is the
+  /// resting scale, 1 is the settled scale; the curve overshoots slightly.
+  late final AnimationController _settle = AnimationController(
+    vsync: this,
+    duration: BulbMotion.slow,
+    value: 1.0,
+  );
+
+  /// Drives the soft breathing ring while a dial is in flight.
+  late final AnimationController _pulse = AnimationController(
+    vsync: this,
+    duration: BulbMotion.normal * 3,
+  );
+
+  bool get _reduceMotion =>
+      MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncPulse();
+  }
+
+  @override
+  void didUpdateWidget(covariant ConnectControl oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.live != widget.live && !_reduceMotion) {
+      _settle.forward(from: 0.0);
+    }
+    _syncPulse();
+  }
+
+  void _syncPulse() {
+    if (widget.busy && !_reduceMotion) {
+      if (!_pulse.isAnimating) _pulse.repeat(reverse: true);
+    } else if (_pulse.isAnimating) {
+      _pulse.stop();
+      _pulse.value = 0;
+    }
+  }
+
   @override
   void dispose() {
     _press.dispose();
+    _settle.dispose();
+    _pulse.dispose();
     super.dispose();
   }
 
@@ -48,15 +91,14 @@ class _ConnectControlState extends State<ConnectControl>
   Widget build(BuildContext context) {
     final s = context.simple;
     final enabled = widget.onTap != null && widget.phase != AirPhase.closing;
-    final gradient = widget.live
-        ? const [Color(0xFF22E3A4), Color(0xFF0FA477)]
-        : widget.busy
-        ? const [Color(0xFF4CE6DB), Color(0xFF0A9A93)]
-        : const [Color(0xFF14D6C8), Color(0xFF0A9C93)];
+    final fill = widget.live ? s.connected : s.surface;
+    final ring = widget.live ? s.connected : s.accent;
+    final iconColor = widget.live ? s.connectedInk : s.accent;
 
     return Semantics(
       button: true,
       enabled: enabled,
+      toggled: widget.live,
       label: widget.live ? 'Disconnect' : 'Connect',
       child: GestureDetector(
         key: ConnectControl.controlKey,
@@ -71,36 +113,58 @@ class _ConnectControlState extends State<ConnectControl>
               }
             : null,
         child: AnimatedBuilder(
-          animation: _press,
-          builder: (context, child) => Transform.scale(
-            scale: _press.value,
-            child: child,
-          ),
+          animation: Listenable.merge([_press, _settle, _pulse]),
+          builder: (context, child) {
+            final settle =
+                0.9 + 0.1 * BulbMotion.spring.transform(_settle.value);
+            final scale = _press.value * settle;
+            final pulse = _pulse.value;
+            return Transform.scale(
+              scale: scale,
+              child: Stack(
+                clipBehavior: Clip.none,
+                alignment: Alignment.center,
+                children: [
+                  if (widget.busy && pulse > 0)
+                    Container(
+                      width: 96 + 20 * pulse,
+                      height: 96 + 20 * pulse,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: s.accent.withValues(
+                            alpha: 0.30 * (1 - pulse) + 0.04,
+                          ),
+                          width: 2,
+                        ),
+                      ),
+                    ),
+                  child!,
+                ],
+              ),
+            );
+          },
           child: Container(
-            width: 176,
-            height: 176,
+            width: 96,
+            height: 96,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: gradient,
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: gradient.first.withValues(alpha: 0.35),
-                  blurRadius: 28,
-                  offset: const Offset(0, 12),
-                ),
-              ],
+              color: fill,
+              border: Border.all(color: ring, width: 2),
             ),
             alignment: Alignment.center,
-            child: Icon(
-              widget.live
-                  ? Icons.power_settings_new_rounded
-                  : Icons.power_settings_new_rounded,
-              size: 64,
-              color: widget.live ? s.connectedInk : s.accentInk,
+            child: AnimatedSwitcher(
+              duration: BulbMotion.normal,
+              transitionBuilder: (child, animation) => FadeTransition(
+                opacity: animation,
+                child: ScaleTransition(scale: animation, child: child),
+              ),
+              child: Icon(
+                Icons.power_settings_new_rounded,
+                key: ValueKey(widget.live),
+                size: 34,
+                color: iconColor,
+              ),
             ),
           ),
         ),

@@ -781,6 +781,7 @@ class _MainScreenState extends ConsumerState<MainScreen>
       exitIp: shownIp,
       exitLocation: shownLocation,
       exitIsp: shownIsp,
+      ipLoading: !live && beforeInfo == null,
       flagCode: flagCode,
       trustTier: live ? liveTier : tierServer?.trustTier,
       live: live,

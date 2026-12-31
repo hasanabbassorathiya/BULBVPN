@@ -102,6 +102,63 @@ void main() {
     expect(ok, isTrue);
   });
 
+  test('fallback answers as soon as one endpoint answers', () async {
+    final held = <HttpRequest>[];
+    final hanging = await serve((request) async {
+      held.add(request);
+    });
+    addTearDown(() => hanging.close(force: true));
+    final live = await serve((request) async {
+      request.response
+        ..statusCode = HttpStatus.ok
+        ..write('loc=JP\n');
+      await request.response.close();
+    });
+    addTearDown(() => live.close(force: true));
+
+    final watch = Stopwatch()..start();
+    final ok = await DataPlaneProbe.fallback(
+      [
+        'http://127.0.0.1:${hanging.port}/trace',
+        'http://127.0.0.1:${live.port}/trace',
+      ],
+      const Duration(seconds: 3),
+    );
+    expect(ok, isTrue);
+    expect(
+      watch.elapsed,
+      lessThan(const Duration(seconds: 1)),
+      reason: 'the live host must not wait for the hanging one',
+    );
+  });
+
+  test('fallback deadlines run in parallel, not one after another', () async {
+    final held = <HttpRequest>[];
+    final first = await serve((request) async {
+      held.add(request);
+    });
+    addTearDown(() => first.close(force: true));
+    final second = await serve((request) async {
+      held.add(request);
+    });
+    addTearDown(() => second.close(force: true));
+
+    final watch = Stopwatch()..start();
+    final ok = await DataPlaneProbe.fallback(
+      [
+        'http://127.0.0.1:${first.port}/a',
+        'http://127.0.0.1:${second.port}/b',
+      ],
+      const Duration(milliseconds: 400),
+    );
+    expect(ok, isFalse);
+    expect(
+      watch.elapsed,
+      lessThan(const Duration(milliseconds: 700)),
+      reason: 'two black-holed hosts cost one deadline, not two',
+    );
+  });
+
   test('fallback fails when every endpoint fails', () async {
     final dead = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
     final deadPort = dead.port;

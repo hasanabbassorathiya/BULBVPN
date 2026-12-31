@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:bulbvpn/services/ip_who_is.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -75,6 +76,23 @@ void main() {
       final info = IpWhoIsInfo.fromJson(json);
       expect(info.asn, '12345');
     });
+  });
+
+  test('the connected exit lookup retries after one slow answer', () {
+    final source = File(
+      'lib/shared/providers/ip_info_provider.dart',
+    ).readAsStringSync();
+    expect(
+      source,
+      contains('Future<void> _fetchExit({bool force = false, int retries = 2}) async'),
+    );
+    expect(
+      source,
+      contains('for (var attempt = 0; attempt < 3; attempt++)'),
+      reason: 'one timed-out ipwho.is request must not leave the card bare',
+    );
+    expect(source, contains('unawaited(_fetchExit(force: true, retries: retries - 1));'));
+    expect(source, contains('_afterRetryTimer?.cancel();'));
   });
 
   group('IpWhoIsService.fetch', () {

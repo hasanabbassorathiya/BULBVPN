@@ -50,7 +50,8 @@ class _AppState extends ConsumerState<App> {
       child: MaterialApp.router(
         title: 'BULB VPN',
         theme: SimpleTheme.light,
-        themeMode: ThemeMode.light,
+        darkTheme: SimpleTheme.dark,
+        themeMode: ThemeMode.system,
         routerConfig: router,
         localizationsDelegates: const [
           AppLocalizations.delegate,
@@ -87,7 +88,8 @@ class _StartupFrame extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       theme: SimpleTheme.light,
-      themeMode: ThemeMode.light,
+      darkTheme: SimpleTheme.dark,
+      themeMode: ThemeMode.system,
       home: Builder(
         builder: (context) {
           final simple = context.simple;

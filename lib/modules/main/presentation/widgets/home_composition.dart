@@ -19,6 +19,7 @@ class HomeViewState {
     this.exitIsp = '',
     this.flagCode = '',
     this.trustTier,
+    this.ipLoading = false,
     required this.live,
     this.proven = false,
     this.measuring = false,
@@ -47,6 +48,10 @@ class HomeViewState {
   final String exitIsp;
   final String flagCode;
   final TrustTier? trustTier;
+
+  /// True while the first IP lookup (ipwho.is) has not answered yet. Lets the
+  /// card say "Checking your IP…" instead of an error-looking empty state.
+  final bool ipLoading;
   final bool live;
 
   /// True only while the watchdog holds a recent byte-count proof that traffic

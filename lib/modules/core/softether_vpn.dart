@@ -157,11 +157,16 @@ class SoftEtherVpn {
     }
   }
 
-  /// Stops the engine. Only a user-initiated stop passes [reason] `user`; any
-  /// other teardown counts as a drop, so the kill switch can keep blocking.
+  /// Stops the engine. A user stop passes [reason] `user`; an internal engine
+  /// handover passes `fallback`/`cleanup`; every other teardown counts as a
+  /// drop, so the kill switch can keep blocking.
   static Future<void> disconnect({String reason = 'cleanup'}) async {
     try {
-      await channel.invokeMethod<void>('disconnect', {'reason': reason});
+      // Native teardown is bounded, but never let a wedged platform channel
+      // hold the controller in Verifying/Disconnecting forever.
+      await channel
+          .invokeMethod<void>('disconnect', {'reason': reason})
+          .timeout(const Duration(seconds: 8));
     } catch (_) {}
   }
 
@@ -189,6 +194,17 @@ class SoftEtherVpn {
     } catch (_) {
       return false;
     }
+  }
+
+  /// Lifts a kill-switch TUN left with no tunnel behind it. The block stops
+  /// the app's own probes and TLS sweeps, so a retry cannot measure a single
+  /// relay while it is up. Never closes a live tunnel.
+  static Future<void> releaseLockdown() async {
+    try {
+      await channel
+          .invokeMethod<dynamic>('releaseLockdown')
+          .timeout(const Duration(seconds: 3));
+    } catch (_) {}
   }
 
   /// Mirrors the kill switch toggle into the prefs the native service reads.

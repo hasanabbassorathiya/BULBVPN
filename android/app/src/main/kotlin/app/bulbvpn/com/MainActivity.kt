@@ -91,6 +91,15 @@ class MainActivity : FlutterActivity() {
                         mainHandler.post { result.success(armed) }
                     }
                 }
+                "releaseLockdown" -> {
+                    workExecutor.execute {
+                        try {
+                            SoftEtherVpnService.releaseLockdown(this)
+                        } catch (_: Throwable) {
+                        }
+                        mainHandler.post { result.success(true) }
+                    }
+                }
                 "bytesDown" -> {
                     result.success(SoftEtherVpnService.instance?.bytesReceived() ?: 0L)
                 }
@@ -259,7 +268,7 @@ class MainActivity : FlutterActivity() {
         }, 45_000)
         SoftEtherVpnService.onDone = { ok, detail ->
             runOnUiThread {
-                if (pending === result) {
+                if (token == pendingToken && pending === result) {
                     pending = null
                     result.success(mapOf("ok" to ok, "detail" to detail))
                 }

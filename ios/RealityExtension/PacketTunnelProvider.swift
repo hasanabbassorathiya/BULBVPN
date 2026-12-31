@@ -12,9 +12,6 @@ import NetworkExtension
 import Network
 import XRay
 import flutter_vless
-#if canImport(flutter_vless_privacy)
-import flutter_vless_privacy
-#endif
 import Tun2SocksKit
 import os
 import Darwin
@@ -23,6 +20,24 @@ private let tunnelLog = NativePrivacyLogger(
     subsystem: Bundle.main.bundleIdentifier ?? "app.bulbvpn.com.RealityExtension",
     category: "PacketTunnel"
 )
+/// Local keychain client mirroring flutter_vless_privacy.SystemTunnelKeychainClient,
+/// defined here so the VPNExtension target does not depend on the undefined
+/// flutter_vless_privacy.SystemTunnelKeychainClient symbol (static framework
+/// default-argument thunk issue).
+private struct LocalSystemTunnelKeychainClient: TunnelKeychainClient {
+    func add(_ query: [String: Any]) -> (OSStatus, Any?) {
+        var result: CFTypeRef?
+        let status = SecItemAdd(query as CFDictionary, &result)
+        return (status, result)
+    }
+    func copy(_ query: [String: Any]) -> (OSStatus, Any?) {
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        return (status, result)
+    }
+    func delete(_ query: [String: Any]) -> OSStatus { SecItemDelete(query as CFDictionary) }
+}
+
 private let tunnelMTU = 1500
 private let dnsServers = [TunnelDNSPolicy.virtualServer]
 private let hevStartupGraceSeconds: TimeInterval = 0.25
@@ -153,8 +168,11 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         guard bypassArgument == nil || bypassArgument is NSNull || (bypassArgument as? [String])?.isEmpty == true else {
             throw tunnelError("System route exclusions are unsupported; use Xray direct rules")
         }
-        let config = try TunnelSecretProfile.load(providerConfiguration,
-            providerBundleIdentifier: configuration.providerBundleIdentifier ?? "")
+        let reference = try TunnelSecretProfile.reference(in: providerConfiguration)
+        let store = try TunnelSecretStore(accessGroup: providerConfiguration["keychainAccessGroup"] as? String,
+                                          providerBundleIdentifier: configuration.providerBundleIdentifier ?? "",
+                                          client: LocalSystemTunnelKeychainClient())
+        let config = try store.read(reference)
         TunnelDebugStore.shared.configure(groupIdentifier: providerConfiguration["groupIdentifier"] as? String)
         beginStartup()
         setForwardingReady(false)

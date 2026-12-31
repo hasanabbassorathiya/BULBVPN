@@ -67,7 +67,7 @@ CHECKOUT OPTIONS:
 SPEC CHECKSUMS:
   Flutter: 71a624a5bc0c04062bf19101d501e466baf2fb47
   flutter_secure_storage: 1ed9476fba7e7a782b22888f956cce43e2c62f13
-  flutter_vless: 4de7a425f80e2fe6f7e03496231647a51f69b6ef
+  flutter_vless: 00cde148e631f05e541e6cb043b0467007bee6a1
   fluttertoast: 2c67e14dce98bbdb200df9e1acf610d7a6264ea1
   GoogleUserMessagingPlatform: befe603da6501006420c206222acd449bba45a9c
   no_screenshot: 6d183496405a3ab709a67a54e5cd0f639e94729e
@@ -75,6 +75,6 @@ SPEC CHECKSUMS:
   ScreenProtectorKit: 83a6281b02c7a5902ee6eac4f5045f674e902ae4
   vibration: 69774ad57825b11c951ee4c46155f455d7a592ce
 
-PODFILE CHECKSUM: f8fbec70e2f5dee41ebce5942031d2fb08fb15f9
+PODFILE CHECKSUM: 099212865c7726c36fa258d3367b6ecb0c782ea6
 
 COCOAPODS: 1.17.0

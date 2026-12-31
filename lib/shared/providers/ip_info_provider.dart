@@ -85,8 +85,12 @@ class IpWhoNotifier extends StateNotifier<IpWhoState> {
       final wasUp = previous?.status == ConnectionStatus.connected;
       final isUp = next.status == ConnectionStatus.connected;
       if (isUp && !wasUp) {
+        _afterRetryTimer?.cancel();
+        _afterRetryTimer = null;
         _fetchExit();
       } else if (wasUp && !isUp) {
+        _afterRetryTimer?.cancel();
+        _afterRetryTimer = null;
         state = IpWhoState(before: state.before);
         _fetch(replaceBefore: true);
       }
@@ -122,6 +126,12 @@ class IpWhoNotifier extends StateNotifier<IpWhoState> {
   // Never call it more often than this, and fall back to the cached lookup.
   static const _minInterval = Duration(seconds: 60);
   DateTime _lastAttemptAt = DateTime.fromMillisecondsSinceEpoch(0);
+  // Which address the last ipwho.is request was for ('before' or an exit IP).
+  // The rate limit is per source address, so a lookup for a new exit IP (the
+  // tunnel egress) does not share the BEFORE lookup's bucket and must not wait
+  // out its minute window: the connected card showed only a bare country code
+  // for up to a minute because of that wait.
+  String? _lastAttemptTarget;
   PublicIpInfo? _lastGoodInfo;
 
   final Ref _ref;
@@ -132,6 +142,11 @@ class IpWhoNotifier extends StateNotifier<IpWhoState> {
   /// restart, because only a state change ever asked again. This timer asks
   /// once more when the window opens.
   Timer? _retryTimer;
+
+  /// A retry for the connected (AFTER) ipwho.is lookup. The first AFTER
+  /// lookup runs once; when a slow relay makes that one request time out, the
+  /// card stayed on the bare IP for the whole session.
+  Timer? _afterRetryTimer;
 
   /// [force] is for the user-initiated refresh: it skips the rate-limit
   /// window instead of waiting up to a minute for the next allowed lookup.
@@ -158,6 +173,8 @@ class IpWhoNotifier extends StateNotifier<IpWhoState> {
   void dispose() {
     _retryTimer?.cancel();
     _retryTimer = null;
+    _afterRetryTimer?.cancel();
+    _afterRetryTimer = null;
     super.dispose();
   }
 
@@ -172,7 +189,7 @@ class IpWhoNotifier extends StateNotifier<IpWhoState> {
 
   /// Looks up the tunnel exit address. The cached pre-tunnel record is never
   /// copied into AFTER — that made the connected screen repeat the Iranian IP.
-  Future<void> _fetchExit({bool force = false}) async {
+  Future<void> _fetchExit({bool force = false, int retries = 2}) async {
     final gen = ++_generation;
     String? exitIp;
     for (var i = 0; i < 10; i++) {
@@ -187,7 +204,8 @@ class IpWhoNotifier extends StateNotifier<IpWhoState> {
     if (ip == null || gen != _generation) return;
 
     final since = DateTime.now().difference(_lastAttemptAt);
-    if (!force && since < _minInterval) {
+    final sameTarget = _lastAttemptTarget == ip;
+    if (!force && sameTarget && since < _minInterval) {
       final wait = _minInterval - since;
       debugPrint(
         '[IpWho] AFTER waits ${wait.inSeconds}s so the exit lookup is not the before IP',
@@ -196,13 +214,41 @@ class IpWhoNotifier extends StateNotifier<IpWhoState> {
       if (gen != _generation) return;
     }
     _lastAttemptAt = DateTime.now();
-    final info = await _attempt(ip: ip);
-    if (info != null && info.success && info.ip == ip && gen == _generation) {
-      state = state.copyWith(after: info);
-      debugPrint(
-        '[IpWho] AFTER resolved ${info.ip} (${info.countryCode}/${info.city})',
-      );
+    _lastAttemptTarget = ip;
+    // A free relay can take several seconds for a cold DNS + TLS handshake.
+    // One 8 s miss must not leave the connected card without city and ISP for
+    // the rest of the session: try again twice, then retry after a short wait.
+    for (var attempt = 0; attempt < 3; attempt++) {
+      final info = await _attempt(ip: ip);
+      if (gen != _generation) return;
+      if (info != null && info.success && info.ip == ip) {
+        state = state.copyWith(after: info);
+        debugPrint(
+          '[IpWho] AFTER resolved ${info.ip} (${info.countryCode}/${info.city})',
+        );
+        return;
+      }
+      if (_ref.read(connectionStateProvider).status !=
+          ConnectionStatus.connected) {
+        return;
+      }
+      if (attempt < 2) {
+        await Future<void>.delayed(const Duration(seconds: 2));
+        if (gen != _generation) return;
+      }
     }
+    if (retries <= 0) return;
+    debugPrint('[IpWho] AFTER lookup missed; retrying after a short wait');
+    _afterRetryTimer?.cancel();
+    _afterRetryTimer = Timer(const Duration(seconds: 10), () {
+      _afterRetryTimer = null;
+      if (!mounted || gen != _generation) return;
+      if (_ref.read(connectionStateProvider).status !=
+          ConnectionStatus.connected) {
+        return;
+      }
+      unawaited(_fetchExit(force: true, retries: retries - 1));
+    });
   }
 
   Future<bool> _fetch({
@@ -222,6 +268,7 @@ class IpWhoNotifier extends StateNotifier<IpWhoState> {
       return replaceBefore && _lastGoodInfo != null;
     }
     _lastAttemptAt = DateTime.now();
+    _lastAttemptTarget = 'before';
     for (var attempt = 0; attempt < 2; attempt++) {
       final info = await _attempt();
       if (info != null && gen == _generation) {

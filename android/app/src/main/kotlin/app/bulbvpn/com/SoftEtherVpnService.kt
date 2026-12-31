@@ -217,7 +217,9 @@ class SoftEtherVpnService : VpnService() {
         note("service start host=$host port=$port sni=$sni mode=$routeMode apps=${routeApps.size}")
         rememberRelay(host, sni, port)
         watchDefaultNetwork()
+        val myAttempt = connectAttempt.incrementAndGet()
         Thread {
+            workerAttempt.set(myAttempt)
             try {
                 connectBlocking(host, sni, port)
             } catch (error: Throwable) {
@@ -225,8 +227,10 @@ class SoftEtherVpnService : VpnService() {
                 if (!tunnelUp) forgetRelay()
                 finish(false, error.message ?: "exception")
                 shutdown()
+            } finally {
+                workerAttempt.remove()
             }
-        }.apply { name = "softether" }.start()
+        }.apply { name = "softether-$myAttempt" }.start()
         return START_STICKY
     }
 
@@ -267,9 +271,13 @@ class SoftEtherVpnService : VpnService() {
             override fun onLost(network: Network) {
                 if (network != carrier) return
                 carrierUp = false
+                // Drop the stale reference so protectFd() cannot bind a relay
+                // socket to a network Android has already torn down.
+                carrier = null
                 note("underlying network lost $network")
                 mainHandler.postDelayed({
-                    if (generation == networkGeneration && carrier == network && !carrierUp) {
+                    if (generation == networkGeneration && carrier == null &&
+                        !carrierUp) {
                         if (tunnelUp) {
                             tunnelUp = false
                             finish(false, "network_lost")
@@ -367,13 +375,53 @@ class SoftEtherVpnService : VpnService() {
             .apply()
     }
 
-    private fun pinCarrier() {
-        val manager = getSystemService(ConnectivityManager::class.java) ?: return
-        val current = carrier ?: manager.allNetworks.firstOrNull { net ->
-            val caps = manager.getNetworkCapabilities(net) ?: return@firstOrNull false
+    /**
+     * Resolve the network Android is routing through right now, instead of
+     * trusting a cached carrier that may have been torn down. Prefers the
+     * system default (activeNetwork); falls back to a live non-VPN network,
+     * favouring Wi-Fi/ethernet over cellular so a lingering cellular
+     * interface never wins when a better link is available.
+     */
+    private fun resolveDefaultNetwork(manager: ConnectivityManager): Network? {
+        val active = manager.activeNetwork
+        val activeCaps = active?.let { manager.getNetworkCapabilities(it) }
+        if (active != null && activeCaps != null &&
+            !activeCaps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
+            activeCaps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        ) {
+            return active
+        }
+        // Cached carrier, only if it is still live.
+        val cached = carrier
+        if (cached != null) {
+            val caps = manager.getNetworkCapabilities(cached)
+            if (caps != null && !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            ) {
+                return cached
+            }
+        }
+        // Scan all live networks, preferring Wi-Fi/ethernet over cellular.
+        val candidates = manager.allNetworks.filter { net ->
+            val caps = manager.getNetworkCapabilities(net) ?: return@filter false
             !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
                 caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-        } ?: return
+        }
+        return candidates.maxByOrNull { net ->
+            val caps = manager.getNetworkCapabilities(net)
+            when {
+                caps == null -> 0
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> 3
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> 2
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> 1
+                else -> 0
+            }
+        }
+    }
+
+    private fun pinCarrier() {
+        val manager = getSystemService(ConnectivityManager::class.java) ?: return
+        val current = resolveDefaultNetwork(manager) ?: return
         carrier = current
         carrierUp = true
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP_MR1) {
@@ -439,8 +487,11 @@ class SoftEtherVpnService : VpnService() {
         }
         note("connecting $address:$port sni=$sni")
         val started = android.os.SystemClock.elapsedRealtime()
-        var code = connectWithDeadline(created, 28_000)
-        val fastReject = android.os.SystemClock.elapsedRealtime() - started < 15_000
+        // 17 Dec phone test: a working relay took 14-21 s from dial start to
+        // an assigned address on Iranian LTE. 26 s leaves room for the slow
+        // handshake plus DHCP without cutting a live dial.
+        var code = connectWithDeadline(created, 26_000)
+        val fastReject = android.os.SystemClock.elapsedRealtime() - started < 24_000
         if (code == -5 && running.get() && fastReject) {
             // Only a real auth rejection earns a second handshake. -9 is an
             // adapter error, not auth. Reconnect the *same* client: destroying
@@ -456,7 +507,7 @@ class SoftEtherVpnService : VpnService() {
                     if (tunFd >= 0) nativeSetTun(created, tunFd)
                 }
             }
-            if (retry) code = connectWithDeadline(created, 28_000)
+            if (retry) code = connectWithDeadline(created, 26_000)
         }
         if (code != 0 || !running.get()) {
             finish(false, "connect code $code")
@@ -611,20 +662,20 @@ class SoftEtherVpnService : VpnService() {
         val builder = Builder()
             .setSession("BULBVPN")
             .addAddress(address, prefix)
-        // The DHCP gateway is the resolver the hub expects; public DNS is a
-        // fallback for hubs that do not answer on the gateway address.
-        // Use public DNS (8.8.8.8) instead of the gateway. The SoftEther hub's
-        // DNS proxy (gateway) may not respond on all VPN Gate relays, causing
-        // DNS to time out through the TUN. Public DNS is forwarded by the relay.
+        // Use public DNS instead of the hub's gateway DNS proxy. The proxy
+        // does not answer through every VPN Gate relay: on the 15 Dec phone
+        // test the app's own HTTP probes (and any hostname lookup inside the
+        // TUN) hung for the whole deadline while direct traffic flowed. Public
+        // DNS is forwarded by the relay like any other IPv4 packet.
         val gatewayDns = if (dns != 0) formatIp(dns) else ""
-        if (gatewayDns.isNotEmpty() && gatewayDns != "0.0.0.0") {
-            builder.addDnsServer(gatewayDns)
-            note("dns gateway=$gatewayDns (SoftEther hub DNS proxy)")
-        } else {
-            builder.addDnsServer("8.8.8.8")
-            builder.addDnsServer("1.1.1.1")
-            note("dns fallback to public (no gateway DNS)")
-        }
+        builder.addDnsServer("8.8.8.8")
+        builder.addDnsServer("1.1.1.1")
+        note(
+            "dns public 8.8.8.8, 1.1.1.1" +
+                if (gatewayDns.isNotEmpty() && gatewayDns != "0.0.0.0")
+                    " (hub gateway $gatewayDns not used)"
+                else ""
+        )
         // IPv6 refuses to live on a link below its 1280-byte minimum MTU,
         // and without a v6 address on the interface the ::/0 route is
         // rejected too, leaving v6 to leak around the tunnel. 1280 keeps
@@ -837,23 +888,26 @@ class SoftEtherVpnService : VpnService() {
     fun protectFd(fd: Int): Int {
         val ok = protect(fd)
         if (ok) protectedSockets += 1
-        // protect() binds the socket to the current default network. Binding
-        // explicitly to the carrier is stronger: it survives a default-network
-        // flip while the handshake is in progress and keeps the relay socket
-        // out of the TUN we are about to install.
-        carrier?.let { network ->
-            // Network.bindSocket needs a FileDescriptor object and the platform
-            // does not expose a public constructor. fromFd dups it; closing the
-            // parcel closes only the dup, the native socket keeps its fd.
+        // Bind the socket to the network Android is routing through *right
+        // now*, not to a cached carrier. A cached carrier can be a lingering
+        // cellular interface (net 101) that has already been torn down; binding
+        // to it pins the relay socket to a dead network and the dial fails
+        // with -4. VpnService.protect() already keeps the socket out of the
+        // TUN we are about to install.
+        val manager = getSystemService(ConnectivityManager::class.java)
+        val current = manager?.let { resolveDefaultNetwork(it) }
+        if (current != null) {
+            carrier = current
+            carrierUp = true
             try {
                 ParcelFileDescriptor.fromFd(fd).use { dup ->
-                    network.bindSocket(dup.fileDescriptor)
+                    current.bindSocket(dup.fileDescriptor)
                 }
             } catch (error: Throwable) {
                 Log.w(TAG, "bindSocket fd=$fd failed: ${error.message}")
             }
         }
-        Log.i(TAG, "protect fd=$fd ok=$ok")
+        Log.i(TAG, "protect fd=$fd ok=$ok net=$current")
         return if (ok) fd else -1
     }
 
@@ -996,6 +1050,7 @@ class SoftEtherVpnService : VpnService() {
             lastReason = reason
         }
         running.set(false)
+        val wasLive = tunnelUp
         tunnelUp = false
         activeHost = ""
         val manager = getSystemService(ConnectivityManager::class.java)
@@ -1007,18 +1062,15 @@ class SoftEtherVpnService : VpnService() {
         }
         networkCallback = null
         var deferred = 0L
+        var toTeardown = 0L
         synchronized(sessionLock) {
             val handle = client
             if (handle != 0L && !connectInFlight) {
-                try {
-                    nativeStop(handle)
-                } catch (_: Throwable) {
-                }
-                try {
-                    nativeDestroy(handle)
-                } catch (_: Throwable) {
-                }
+                // Claim the handle now; the native teardown runs outside the
+                // lock and with a bounded wait, so a dead carrier network
+                // holding the session thread cannot wedge shutdown.
                 client = 0
+                toTeardown = handle
             } else if (handle != 0L) {
                 try {
                     nativeRequestStop(handle)
@@ -1028,13 +1080,28 @@ class SoftEtherVpnService : VpnService() {
             }
             closeTunLocked()
         }
+        if (toTeardown != 0L) teardownNative(toTeardown)
         // A handshake that blew its deadline is still on the native stack.
         // shutdown() must not destroy the client underneath it.
         if (deferred != 0L) releaseAfterHandshake(deferred)
-        // A user-initiated stop must never block the phone. Every other exit —
-        // link loss, revoked consent, failed handshake — is a drop, and a drop
-        // with the kill switch on keeps the service alive behind a blocking TUN.
-        if (reason != "user" && reason != "revoked" && wantsLockdown()) {
+        // A user-initiated stop must never block the phone. An internal engine
+        // handover ("fallback" / "cleanup") is not a drop either: the app is
+        // still connecting and the blocking TUN would swallow its own probes
+        // for the next engine. A handshake that never came up (connect_failed)
+        // is not a drop of a live session; Dart re-arms the block only after
+        // the whole connect press has failed. A real drop of a live session —
+        // link loss, network change, revoked consent with a live tunnel —
+        // keeps the kill switch closed.
+        val effectiveReason = when {
+            reason.isNotEmpty() -> reason
+            stopReason.isNotEmpty() -> stopReason
+            wasLive -> "link_lost"
+            else -> "connect_failed"
+        }
+        val exempt = effectiveReason == "user" || effectiveReason == "revoked" ||
+            effectiveReason == "fallback" || effectiveReason == "cleanup" ||
+            effectiveReason == "connect_failed"
+        if (!exempt && wantsLockdown()) {
             if (engageLockdown()) return
         }
         disengageLockdown()
@@ -1104,6 +1171,33 @@ class SoftEtherVpnService : VpnService() {
         }
     }
 
+    /// Tears down a live native client without letting a dead network wedge
+    /// the caller. On 17 Dec a server that stopped forwarding while mobile
+    /// data was down left softether_disconnect blocked on its session thread;
+    /// the Dart disconnect await never returned and the app sat in Verifying
+    /// forever. The worker finishes the job in the background if the wait
+    /// expires; the handle is already detached, so a new dial gets its own.
+    private fun teardownNative(handle: Long) {
+        val worker = Thread {
+            try {
+                nativeStop(handle)
+            } catch (_: Throwable) {
+            }
+            try {
+                nativeDestroy(handle)
+            } catch (_: Throwable) {
+            }
+        }.apply {
+            name = "softether-teardown"
+            isDaemon = true
+            start()
+        }
+        try {
+            worker.join(4_000)
+        } catch (_: InterruptedException) {
+        }
+    }
+
     private external fun nativeSetProtect()
     private external fun nativeCreate(
         host: String,
@@ -1148,7 +1242,7 @@ class SoftEtherVpnService : VpnService() {
             nativeRequestStop(handle)
         } catch (_: Throwable) {
         }
-        worker.join(1_500)
+        worker.join(500)
         return if (worker.isAlive) -100 else result[0]
     }
 
@@ -1274,6 +1368,13 @@ class SoftEtherVpnService : VpnService() {
         @Volatile
         var onDone: ((Boolean, String) -> Unit)? = null
 
+        // Each connect worker carries the attempt it belongs to. A worker that
+        // finished after a newer attempt started must not deliver its result to
+        // the newer attempt's callback (17 Dec: a timed-out handshake reported
+        // its -100 to the next relay's dial, and the real dial then got busy).
+        private val connectAttempt = java.util.concurrent.atomic.AtomicLong(0)
+        private val workerAttempt = ThreadLocal<Long>()
+
         /** Mirrors the Dart toggle into the prefs the service reads on a drop. */
         fun setKillSwitch(context: Context, enabled: Boolean) {
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -1291,6 +1392,17 @@ class SoftEtherVpnService : VpnService() {
          * `instance?.lockdownNow()` would then silently do nothing while the
          * phone falls back to the carrier. No-op when the switch is off.
          */
+        /**
+         * Lifts a blocking kill-switch TUN from the Dart side. A block left
+         * after a dropped dial blocks the app's own probes and TLS sweeps, so
+         * the next connect would measure zero reachable relays until the
+         * block is released. A live tunnel is never touched: the lockdown is
+         * only held while no tunnel exists.
+         */
+        fun releaseLockdown(context: Context) {
+            instance?.releaseLockdown()
+        }
+
         fun armLockdown(context: Context): Boolean {
             val wanted = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .getBoolean(PREF_KILL_SWITCH, false)
@@ -1312,6 +1424,11 @@ class SoftEtherVpnService : VpnService() {
         }
 
         fun finish(ok: Boolean, detail: String) {
+            val fromWorker = workerAttempt.get()
+            if (fromWorker != null && fromWorker != connectAttempt.get()) {
+                Log.i(TAG, "ignoring stale result ok=$ok detail=$detail from attempt $fromWorker")
+                return
+            }
             Log.i(TAG, "result ok=$ok detail=$detail")
             instance?.note("result ok=$ok detail=$detail")
             val callback = onDone

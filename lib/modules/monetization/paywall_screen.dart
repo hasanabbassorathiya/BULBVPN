@@ -272,17 +272,68 @@ class _PremiumScreenState extends ConsumerState<PremiumScreen> {
   }
 
   Widget _planRow(Package package) {
-    final annual = package.packageType == PackageType.annual;
+    final premium = ref.watch(premiumProvider);
+    final eligibility =
+        premium.trialEligibility[package.storeProduct.identifier];
+    final trialNote =
+        eligibility == IntroEligibilityStatus.introEligibilityStatusEligible
+        ? ' · free trial available'
+        : '';
+    final price = package.storeProduct.priceString;
     return SimpleTermRow(
-      title: annual ? 'Yearly' : 'Monthly',
-      sub: '${annual ? 'One charge a year' : 'One charge a month'} · '
-          '${package.storeProduct.priceString}',
+      title: _planTitle(package),
+      sub: '${_planCharge(package)}$trialNote · $price',
       trailing: SimpleKey(
         label: _busy ? 'Working…' : 'Choose',
         busy: _busy,
         onTap: _busy ? null : () => _buy(package),
       ),
     );
+  }
+
+  String _planTitle(Package package) {
+    switch (package.packageType) {
+      case PackageType.annual:
+        return 'Yearly';
+      case PackageType.sixMonth:
+        return '6 months';
+      case PackageType.threeMonth:
+        return '3 months';
+      case PackageType.twoMonth:
+        return '2 months';
+      case PackageType.monthly:
+        return 'Monthly';
+      case PackageType.weekly:
+        return 'Weekly';
+      case PackageType.lifetime:
+        return 'Lifetime';
+      case PackageType.custom:
+      case PackageType.unknown:
+        return package.storeProduct.title.isNotEmpty
+            ? package.storeProduct.title
+            : package.identifier;
+    }
+  }
+
+  String _planCharge(Package package) {
+    switch (package.packageType) {
+      case PackageType.annual:
+        return 'One charge a year';
+      case PackageType.sixMonth:
+        return 'One charge every 6 months';
+      case PackageType.threeMonth:
+        return 'One charge every 3 months';
+      case PackageType.twoMonth:
+        return 'One charge every 2 months';
+      case PackageType.weekly:
+        return 'One charge a week';
+      case PackageType.lifetime:
+        return 'One charge';
+      case PackageType.monthly:
+      case PackageType.custom:
+      case PackageType.unknown:
+        return 'One charge a month';
+    }
   }
 
   Widget _unavailable(SimpleColors s) {

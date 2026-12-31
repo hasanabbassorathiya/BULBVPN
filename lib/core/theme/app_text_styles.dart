@@ -12,7 +12,8 @@ import 'package:flutter/material.dart';
 ///
 /// Colors are explicit at call sites (`context.simple.ink`, etc.).
 class AppTextStyles {
-  static const String sans = 'Vazirmatn';
+  static const String sans = 'SchibstedGrotesk';
+  static const List<String> sansFallback = ['Vazirmatn'];
   static const String mono = 'GeistMono';
 
   static TextStyle _v({
@@ -26,6 +27,7 @@ class AppTextStyles {
   }) =>
       TextStyle(
         fontFamily: family,
+        fontFamilyFallback: family == sans ? sansFallback : null,
         fontSize: size,
         height: height,
         fontWeight: weight,

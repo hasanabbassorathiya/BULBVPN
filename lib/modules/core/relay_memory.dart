@@ -475,12 +475,11 @@ class RelayMemory {
   ) {
     final entry = stats['$network|${target.dial}'];
     var value = (target.pingMs > 0 ? target.pingMs : 5000).toDouble();
-    // A relay that already moved real bytes with this engine outranks one
-    // that only answered a probe. The bonus is smaller than two failure
-    // streaks, so a proven relay that started failing still sinks.
-    if (proven.contains(target.dial)) value -= 80000;
     value += extraScore[target.dial] ?? 0;
-    if (entry == null) return value;
+    if (entry == null) {
+      if (proven.contains(target.dial)) value -= 80000;
+      return value;
+    }
     int read(String key) => int.tryParse(entry[key]?.toString() ?? '') ?? 0;
     final streak = read('streak');
     final failures = read('fail');
@@ -489,10 +488,16 @@ class RelayMemory {
     final lastOk = read('lastOk');
     final rtt = read('rtt');
     final bps = read('bps');
+    final recentFail = lastFail > 0 && now - lastFail < 10 * 60 * 1000;
+    // A relay that already moved real bytes with this engine outranks one
+    // that only answered a probe. A fresh failure on this network cancels
+    // that global bonus at once: proof from another network (or an earlier
+    // session) must not send recovery back to the relay that just died.
+    if (proven.contains(target.dial) && !recentFail) value -= 80000;
     value += streak * 60000;
     value += failures * 2000;
     value -= (successes > 8 ? 8 : successes) * 1500;
-    if (lastFail > 0 && now - lastFail < 10 * 60 * 1000) value += 30000;
+    if (recentFail) value += 30000;
     if (lastOk > 0 && now - lastOk < 24 * 60 * 60 * 1000) value -= 8000;
     if (rtt > 0) value += rtt.clamp(0, 5000);
     if (entry.containsKey('bps')) {

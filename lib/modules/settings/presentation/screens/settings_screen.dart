@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:io' show Platform;
 
 import 'package:bulbvpn/app/links.dart';
+import 'package:bulbvpn/modules/auth/auth_provider.dart';
+import 'package:bulbvpn/modules/auth/login_screen.dart';
 import 'package:bulbvpn/modules/core/auto_connect.dart';
 import 'package:bulbvpn/modules/core/kill_switch.dart';
 import 'package:bulbvpn/modules/core/protocol_preference.dart';
@@ -39,6 +41,7 @@ class SettingsScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final premium = ref.watch(premiumProvider);
+    final auth = ref.watch(authProvider);
     final split = ref.watch(splitTunnelProvider);
     final adsEnabled =
         ref.watch(adsEnabledProvider) &&
@@ -63,6 +66,23 @@ class SettingsScreen extends ConsumerWidget {
                   bottom: 80 + type.px(24),
                 ),
                 children: [
+                  SimpleSection(title: 'Account'),
+                  SimpleTermRow(
+                    title: auth.isSignedIn
+                        ? (auth.user?.email ?? 'Signed in')
+                        : 'BULBVPN account',
+                    sub: auth.isSignedIn
+                        ? 'Premium sync and referral code are active'
+                        : auth.isConfigured
+                        ? 'Sign in to sync Premium across devices'
+                        : 'Account sign-in is not configured in this build',
+                    value: auth.isSignedIn
+                        ? 'MANAGE'
+                        : auth.isConfigured
+                        ? 'SIGN IN'
+                        : 'OFF',
+                    onTap: () => _push(context, const LoginScreen()),
+                  ),
                   SimpleSection(title: 'Premium'),
                   SimpleTermRow(
                     title: 'BULBVPN Premium',
@@ -144,7 +164,7 @@ class SettingsScreen extends ConsumerWidget {
                     title: 'Share BULBVPN',
                     sub: 'Copies the invite link',
                     value: 'COPY',
-                    onTap: () => _share(context),
+                    onTap: () => _share(context, ref.read(authProvider).userId),
                   ),
                   SimpleTermRow(
                     title: 'Privacy',
@@ -281,11 +301,20 @@ class SettingsScreen extends ConsumerWidget {
     );
   }
 
-  static Future<void> _share(BuildContext context) async {
+  static Future<void> _share(BuildContext context, String? userId) async {
+    final String link;
+    if (userId == null || userId.isEmpty) {
+      link = AppLinks.website;
+    } else {
+      link = '${AppLinks.website}/?ref=${Uri.encodeQueryComponent(userId)}';
+    }
     await Clipboard.setData(
       ClipboardData(
-        text: '${AppLinks.website} — BULBVPN, censorship-proof internet',
+        text: '$link — BULBVPN, censorship-proof internet',
       ),
+    );
+    unawaited(
+      FirebaseAnalyticsService().logInviteShared(referrerId: userId),
     );
     if (!context.mounted) return;
     ScaffoldMessenger.of(context)

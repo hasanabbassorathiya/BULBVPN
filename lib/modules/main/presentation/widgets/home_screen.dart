@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
 
+import 'package:bulbvpn/core/theme/app_text_styles.dart';
 import 'package:bulbvpn/core/theme/simple_colors.dart';
-import 'package:bulbvpn/modules/main/presentation/widgets/home_composition.dart';
-import 'package:bulbvpn/shared/air/air_phase.dart';
 import 'package:bulbvpn/design/components/connect_control.dart';
 import 'package:bulbvpn/design/components/ip_card.dart';
 import 'package:bulbvpn/design/components/server_selector.dart';
 import 'package:bulbvpn/design/tokens.dart';
+import 'package:bulbvpn/modules/core/trust_tier.dart';
+import 'package:bulbvpn/modules/main/presentation/widgets/home_composition.dart';
+import 'package:bulbvpn/shared/air/air_phase.dart';
+import 'package:bulbvpn/shared/widgets/staggered_in.dart';
 
 class HomeScreen extends StatelessWidget {
   const HomeScreen({
@@ -31,237 +34,225 @@ class HomeScreen extends StatelessWidget {
     final busy = state.phase == AirPhase.preparing ||
         state.phase == AirPhase.connecting ||
         state.phase == AirPhase.verifying;
+    final reduce = MediaQuery.disableAnimationsOf(context);
+    final witness = state.busyWitness ?? '';
+    final notPrivate = state.trustTier?.isPrivate == false;
 
     return Scaffold(
       backgroundColor: s.background,
       body: SafeArea(
         bottom: false,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                BulbSpacing.lg,
-                BulbSpacing.sm,
-                BulbSpacing.lg,
-                BulbSpacing.sm,
-              ),
-              child: Row(
-                children: [
-                  Text(
-                    'BULB',
-                    style: TextStyle(
-                      color: s.ink,
-                      fontSize: 20,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 1.2,
-                    ),
-                  ),
-                  Text(
-                    'VPN',
-                    style: TextStyle(
-                      color: s.accent,
-                      fontSize: 20,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 1.2,
-                    ),
-                  ),
-                  const Spacer(),
-                  Icon(
-                    live ? Icons.shield_rounded : Icons.shield_outlined,
-                    size: 22,
-                    color: live ? s.connected : s.inkFaint,
-                  ),
-                ],
-              ),
-            ),
-            Expanded(
-              child: SingleChildScrollView(
-                physics: const ClampingScrollPhysics(),
-                padding: const EdgeInsets.only(bottom: BulbSpacing.lg),
-                child: Column(
-                  children: [
-                    const SizedBox(height: BulbSpacing.md),
-                    _statusPill(s, live, busy, state.phase),
-                    const SizedBox(height: BulbSpacing.lg),
-                    _PulsingRing(
-                      busy: busy,
-                      live: live,
-                      child: ConnectControl(
-                        phase: state.phase,
-                        live: live,
-                        busy: busy,
-                        onTap: state.phase != AirPhase.closing ? onConnect : null,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final horizonY =
+                constraints.maxHeight * (state.tight ? 0.34 : 0.38);
+            return Stack(
+              children: [
+                Positioned.fill(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [s.backgroundTop, s.background],
                       ),
                     ),
-                    const SizedBox(height: BulbSpacing.md),
-                    AnimatedSwitcher(
-                      duration: BulbMotion.normal,
-                      transitionBuilder: (child, anim) => FadeTransition(
-                        opacity: anim,
-                        child: SlideTransition(
-                          position: Tween<Offset>(
-                            begin: const Offset(0, 0.15),
-                            end: Offset.zero,
-                          ).animate(anim),
-                          child: child,
+                  ),
+                ),
+                Positioned(
+                  top: horizonY,
+                  left: 0,
+                  right: 0,
+                  child: _HorizonLine(active: busy, reduceMotion: reduce),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    BulbSpacing.lg,
+                    BulbSpacing.sm,
+                    BulbSpacing.lg,
+                    0,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Text(
+                            state.networkLabel.toUpperCase(),
+                            style: AppTextStyles.monoValue(
+                              color: s.inkFaint,
+                              size: 10,
+                              tracking: 1.1,
+                            ),
+                          ),
+                          const SizedBox(width: BulbSpacing.sm),
+                          Text(
+                            state.clockLabel,
+                            style: AppTextStyles.monoValue(
+                              color: s.inkFaint,
+                              size: 10,
+                              tracking: 1.1,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: BulbSpacing.sm),
+                      Semantics(
+                        liveRegion: true,
+                        child: AnimatedSwitcher(
+                          duration: reduce ? Duration.zero : BulbMotion.normal,
+                          switchInCurve: BulbMotion.ease,
+                          switchOutCurve: Curves.easeIn,
+                          layoutBuilder: _stackLeft,
+                          child: Text(
+                            state.statusTitle,
+                            key: ValueKey('title-${state.statusTitle}'),
+                            style: AppTextStyles.display(
+                              color: s.ink,
+                              size: 34,
+                              tracking: -0.6,
+                            ),
+                          ),
                         ),
                       ),
-                      child: Text(
-                        _title(state.phase),
-                        key: ValueKey(state.phase),
-                        style: TextStyle(
-                          color: live ? s.connected : s.ink,
-                          fontSize: 30,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -0.6,
-                        ),
-                        textAlign: TextAlign.center,
-                      ),
-                    ),
-                    const SizedBox(height: BulbSpacing.xs),
-                    AnimatedSwitcher(
-                      duration: BulbMotion.normal,
-                      child: Padding(
-                        key: ValueKey(state.statusDetail),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: BulbSpacing.xl,
-                        ),
+                      const SizedBox(height: BulbSpacing.xs),
+                      AnimatedSwitcher(
+                        duration: reduce ? Duration.zero : BulbMotion.normal,
+                        switchInCurve: BulbMotion.ease,
+                        switchOutCurve: Curves.easeIn,
+                        layoutBuilder: _stackLeft,
                         child: Text(
                           state.statusDetail,
-                          style: TextStyle(
+                          key: ValueKey('detail-${state.statusDetail}'),
+                          style: AppTextStyles.body(
                             color: state.phase.isFault && !live
                                 ? s.error
                                 : s.inkSoft,
-                            fontSize: 14,
-                            height: 1.35,
+                            size: 14,
                           ),
-                          textAlign: TextAlign.center,
                         ),
                       ),
-                    ),
-                    if (state.phase == AirPhase.failed) ...[
-                      const SizedBox(height: BulbSpacing.md),
-                      _blockedBanner(s),
-                      const SizedBox(height: BulbSpacing.sm),
-                      Center(
-                        child: _tryAgainKey(s, onConnect),
+                      AnimatedSwitcher(
+                        duration: reduce ? Duration.zero : BulbMotion.normal,
+                        switchInCurve: BulbMotion.ease,
+                        switchOutCurve: Curves.easeIn,
+                        layoutBuilder: _stackLeft,
+                        child: (busy && witness.isNotEmpty)
+                            ? Padding(
+                                key: ValueKey('witness-$witness'),
+                                padding:
+                                    const EdgeInsets.only(top: BulbSpacing.xs),
+                                child: Row(
+                                  children: [
+                                    _BusyDot(
+                                      color: s.accent,
+                                      reduceMotion: reduce,
+                                    ),
+                                    const SizedBox(width: BulbSpacing.xs),
+                                    Expanded(
+                                      child: Text(
+                                        witness,
+                                        key: const ValueKey('busy-witness'),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: AppTextStyles.monoValue(
+                                          color: s.inkFaint,
+                                          size: 10.5,
+                                          tracking: 0.2,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              )
+                            : const SizedBox.shrink(
+                                key: ValueKey('witness-empty'),
+                              ),
                       ),
                     ],
-                    const SizedBox(height: BulbSpacing.lg),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: BulbSpacing.md,
-                      ),
-                      child: ServerSelector(
-                        label: state.relayLabel,
-                        flagCode: state.flagCode,
-                        live: live,
-                        onTap: onOpenRelays,
-                      ),
-                    ),
-                    const SizedBox(height: BulbSpacing.sm),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: BulbSpacing.md,
-                      ),
-                      child: IpCard(
-                        ip: state.exitIp,
-                        location: state.exitLocation,
-                        isp: state.exitIsp,
-                        loading: live && state.exitIp.isEmpty,
-                        error: false,
-                      ),
-                    ),
-                    if (live) ...[
-                      const SizedBox(height: BulbSpacing.sm),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: BulbSpacing.md,
-                        ),
-                        child: _liveStats(s, state),
-                      ),
-                    ],
-                    if (onOpenVpnGate != null && !live) ...[
-                      const SizedBox(height: BulbSpacing.sm),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: BulbSpacing.md,
-                        ),
-                        child: _gateRow(s, onOpenVpnGate!),
-                      ),
-                    ],
-                  ],
+                  ),
                 ),
-              ),
-            ),
-            if (banner != null) banner!,
-          ],
+                Positioned(
+                  top: horizonY - 48,
+                  left: constraints.maxWidth * 0.22,
+                  child: ConnectControl(
+                    phase: state.phase,
+                    live: live,
+                    busy: busy,
+                    onTap: state.phase != AirPhase.closing ? onConnect : null,
+                  ),
+                ),
+                Positioned(
+                  left: BulbSpacing.md,
+                  right: BulbSpacing.md,
+                  bottom: BulbSpacing.lg + 72,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (state.phase == AirPhase.failed) ...[
+                        _blockedBanner(s),
+                        const SizedBox(height: BulbSpacing.sm),
+                        _tryAgainKey(s, onConnect),
+                        const SizedBox(height: BulbSpacing.sm),
+                      ],
+                      StaggeredIn(
+                        child: ServerSelector(
+                          label: state.relayLabel,
+                          flagCode: state.flagCode,
+                          live: live,
+                          notPrivate: notPrivate,
+                          onTap: onOpenRelays,
+                        ),
+                      ),
+                      const SizedBox(height: BulbSpacing.sm),
+                      StaggeredIn(
+                        delayMs: 60,
+                        child: IpCard(
+                          ip: state.exitIp,
+                          location: state.exitLocation,
+                          isp: state.exitIsp,
+                          loading:
+                              state.ipLoading || (live && state.exitIp.isEmpty),
+                        ),
+                      ),
+                      if (live) ...[
+                        const SizedBox(height: BulbSpacing.sm),
+                        StaggeredIn(
+                          delayMs: 120,
+                          child: _liveStats(s, state),
+                        ),
+                      ],
+                      if (onOpenVpnGate != null &&
+                          !live &&
+                          state.phase != AirPhase.failed) ...[
+                        const SizedBox(height: BulbSpacing.sm),
+                        StaggeredIn(
+                          delayMs: 120,
+                          child: _gateRow(s, onOpenVpnGate!),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            );
+          },
         ),
       ),
+      bottomNavigationBar: banner,
     );
   }
 
-  Widget _statusPill(
-    SimpleColors s,
-    bool live,
-    bool busy,
-    AirPhase phase,
-  ) {
-    final color = live ? s.connected : (busy ? s.accent : s.inkFaint);
-    final text = live
-        ? 'SECURE CONNECTION'
-        : busy
-        ? 'NEGOTIATING'
-        : phase == AirPhase.offline
-        ? 'NO NETWORK'
-        : 'NOT PROTECTED';
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        Container(
-          width: 6,
-          height: 6,
-          decoration: BoxDecoration(shape: BoxShape.circle, color: color),
-        ),
-        const SizedBox(width: BulbSpacing.xs),
-        Text(
-          text,
-          style: TextStyle(
-            color: color,
-            fontSize: 10,
-            fontWeight: FontWeight.w600,
-            letterSpacing: 1.2,
-          ),
-        ),
-      ],
+  static Widget _stackLeft(Widget? current, List<Widget> previous) {
+    return Stack(
+      alignment: Alignment.centerLeft,
+      clipBehavior: Clip.none,
+      children: [...previous, if (current != null) current],
     );
-  }
-
-  String _title(AirPhase phase) {
-    switch (phase) {
-      case AirPhase.connected:
-        return 'Connected';
-      case AirPhase.preparing:
-        return 'Getting ready';
-      case AirPhase.connecting:
-        return 'Connecting';
-      case AirPhase.verifying:
-        return 'Checking the tunnel';
-      case AirPhase.closing:
-        return 'Disconnecting';
-      case AirPhase.failed:
-        return 'Not connected';
-      case AirPhase.offline:
-        return 'You are offline';
-      case AirPhase.idle:
-        return 'Not connected';
-    }
   }
 
   Widget _blockedBanner(SimpleColors s) {
     return Container(
-      margin: const EdgeInsets.symmetric(horizontal: BulbSpacing.xl),
       padding: const EdgeInsets.all(BulbSpacing.sm + 2),
       decoration: BoxDecoration(
         color: s.error.withValues(alpha: 0.08),
@@ -275,7 +266,7 @@ class HomeScreen extends StatelessWidget {
           Expanded(
             child: Text(
               'No working path on this network yet.',
-              style: TextStyle(color: s.inkSoft, fontSize: 13, height: 1.35),
+              style: AppTextStyles.body(color: s.inkSoft, size: 13),
             ),
           ),
         ],
@@ -299,10 +290,10 @@ class HomeScreen extends StatelessWidget {
           child: Center(
             child: Text(
               'Try again',
-              style: TextStyle(
+              style: AppTextStyles.body(
                 color: s.connectedInk,
-                fontSize: 15,
-                fontWeight: FontWeight.w700,
+                size: 15,
+                weight: FontWeight.w700,
               ),
             ),
           ),
@@ -321,42 +312,50 @@ class HomeScreen extends StatelessWidget {
       ),
       child: Row(
         children: [
-          _stat(s, 'PING', state.pingLabel, 'ms'),
-          _stat(s, 'DOWN', state.downLabel, ''),
-          _stat(s, 'UP', state.upLabel, ''),
-          _stat(s, 'TIME', state.clockLabel, ''),
+          _stat(s, 'PING', state.pingLabel, unit: 'ms'),
+          _stat(s, 'DOWN', state.downLabel),
+          _stat(s, 'UP', state.upLabel),
+          _stat(s, 'TIME', state.clockLabel),
         ],
       ),
     );
   }
 
-  Widget _stat(SimpleColors s, String label, String value, String unit) {
+  Widget _stat(
+    SimpleColors s,
+    String label,
+    String value, {
+    String unit = '',
+  }) {
     return Expanded(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
             label,
-            style: TextStyle(
+            style: AppTextStyles.label(
               color: s.inkFaint,
-              fontSize: 9,
-              fontWeight: FontWeight.w600,
+              size: 9,
+              tracking: 0.8,
             ),
           ),
           const SizedBox(height: 3),
           Text(
             value,
-            style: TextStyle(
+            style: AppTextStyles.monoValue(
               color: s.ink,
-              fontSize: 14,
-              fontWeight: FontWeight.w600,
-              fontFamily: 'monospace',
+              size: 14,
+              weight: FontWeight.w600,
             ),
           ),
           if (unit.isNotEmpty)
             Text(
               unit,
-              style: TextStyle(color: s.inkFaint, fontSize: 9),
+              style: AppTextStyles.label(
+                color: s.inkFaint,
+                size: 9,
+                tracking: 0.6,
+              ),
             ),
         ],
       ),
@@ -383,17 +382,43 @@ class HomeScreen extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(
-                    'VPN Gate',
-                    style: TextStyle(
-                      color: s.inkSoft,
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w600,
-                    ),
+                  Row(
+                    children: [
+                      Text(
+                        'VPN Gate',
+                        style: AppTextStyles.body(
+                          color: s.inkSoft,
+                          size: 13.5,
+                          weight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(width: BulbSpacing.xs),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 5,
+                          vertical: 1,
+                        ),
+                        decoration: BoxDecoration(
+                          color: s.error.withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular(BulbRadii.pill),
+                          border: Border.all(
+                            color: s.error.withValues(alpha: 0.25),
+                          ),
+                        ),
+                        child: Text(
+                          'NOT PRIVATE',
+                          style: AppTextStyles.label(
+                            color: s.error,
+                            size: 7.5,
+                            tracking: 0.6,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                   Text(
                     'Community relays',
-                    style: TextStyle(color: s.inkFaint, fontSize: 11),
+                    style: AppTextStyles.body(color: s.inkFaint, size: 11),
                   ),
                 ],
               ),
@@ -406,85 +431,170 @@ class HomeScreen extends StatelessWidget {
   }
 }
 
-/// Subtle pulsing ring around the connect control while a dial is in flight.
-/// Idle and connected states render no ring so the control stays calm.
-class _PulsingRing extends StatefulWidget {
-  const _PulsingRing({
-    required this.busy,
-    required this.live,
-    required this.child,
-  });
+/// The horizon rule. While a dial is in flight a short teal segment sweeps
+/// along it, so the screen shows work happening without a fake percentage.
+/// Under reduced motion the rule is a plain hairline.
+class _HorizonLine extends StatefulWidget {
+  const _HorizonLine({required this.active, required this.reduceMotion});
 
-  final bool busy;
-  final bool live;
-  final Widget child;
+  final bool active;
+  final bool reduceMotion;
 
   @override
-  State<_PulsingRing> createState() => _PulsingRingState();
+  State<_HorizonLine> createState() => _HorizonLineState();
 }
 
-class _PulsingRingState extends State<_PulsingRing>
+class _HorizonLineState extends State<_HorizonLine>
     with SingleTickerProviderStateMixin {
-  late final AnimationController _ctrl = AnimationController(
+  late final AnimationController _controller = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 1600),
+    duration: const Duration(milliseconds: 1400),
   );
 
   @override
   void initState() {
     super.initState();
-    if (widget.busy) _ctrl.repeat();
+    _sync();
   }
 
   @override
-  void didUpdateWidget(covariant _PulsingRing oldWidget) {
+  void didUpdateWidget(covariant _HorizonLine oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.busy && !oldWidget.busy) {
-      _ctrl.repeat();
-    } else if (!widget.busy && oldWidget.busy) {
-      _ctrl.stop();
-      _ctrl.reset();
+    if (oldWidget.active != widget.active ||
+        oldWidget.reduceMotion != widget.reduceMotion) {
+      _sync();
+    }
+  }
+
+  void _sync() {
+    if (widget.active && !widget.reduceMotion) {
+      if (!_controller.isAnimating) _controller.repeat();
+    } else {
+      _controller.stop();
+      _controller.value = 0;
     }
   }
 
   @override
   void dispose() {
-    _ctrl.dispose();
+    _controller.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    if (!widget.busy) return widget.child;
     final s = context.simple;
-    return AnimatedBuilder(
-      animation: _ctrl,
-      builder: (context, child) {
-        final t = _ctrl.value;
-        final scale = 1.0 + 0.12 * t;
-        final opacity = (1.0 - t).clamp(0.0, 1.0) * 0.45;
-        return Stack(
-          alignment: Alignment.center,
-          children: [
-            Transform.scale(
-              scale: scale,
-              child: Container(
-                width: 176,
-                height: 176,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: s.accent.withValues(alpha: opacity),
-                    width: 2,
+    final sweep = widget.active && !widget.reduceMotion;
+    return SizedBox(
+      height: 1,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final width = constraints.maxWidth;
+          return Stack(
+            clipBehavior: Clip.hardEdge,
+            children: [
+              Positioned.fill(child: ColoredBox(color: s.hairline)),
+              if (sweep)
+                AnimatedBuilder(
+                  animation: _controller,
+                  builder: (context, child) {
+                    final left = (width + 140) * _controller.value - 140;
+                    return Positioned(
+                      left: left,
+                      top: 0,
+                      bottom: 0,
+                      width: 140,
+                      child: child!,
+                    );
+                  },
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: [
+                          s.connected.withValues(alpha: 0),
+                          s.connected,
+                          s.connected.withValues(alpha: 0),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
-              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// A small breathing dot beside the live witness line while work is in flight.
+class _BusyDot extends StatefulWidget {
+  const _BusyDot({required this.color, required this.reduceMotion});
+
+  final Color color;
+  final bool reduceMotion;
+
+  @override
+  State<_BusyDot> createState() => _BusyDotState();
+}
+
+class _BusyDotState extends State<_BusyDot>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 900),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    // Force the lazy controller to be built while the element is mounted.
+    _controller.value = 0.0;
+    if (!widget.reduceMotion) _controller.repeat(reverse: true);
+  }
+
+  @override
+  void didUpdateWidget(covariant _BusyDot oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.reduceMotion != oldWidget.reduceMotion) {
+      if (widget.reduceMotion) {
+        _controller.stop();
+        _controller.value = 0.5;
+      } else if (!_controller.isAnimating) {
+        _controller.repeat(reverse: true);
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.reduceMotion) {
+      return Container(
+        width: 6,
+        height: 6,
+        decoration: BoxDecoration(color: widget.color, shape: BoxShape.circle),
+      );
+    }
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, _) {
+        return Container(
+          width: 6,
+          height: 6,
+          decoration: BoxDecoration(
+            color: widget.color.withValues(
+              alpha: 0.35 + 0.65 * _controller.value,
             ),
-            child!,
-          ],
+            shape: BoxShape.circle,
+          ),
         );
       },
-      child: widget.child,
     );
   }
 }

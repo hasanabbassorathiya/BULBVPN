@@ -1,24 +1,18 @@
 import 'package:flutter/widgets.dart';
 import 'package:vibration/vibration.dart';
-import 'package:battery_plus/battery_plus.dart';
 
 class VibrationService {
   VibrationService._internal();
   static final VibrationService _instance = VibrationService._internal();
   factory VibrationService() => _instance;
 
-  final Battery _battery = Battery();
   bool _hasVibrator = true;
   int _batteryLevel = 100;
 
   Future<void> init() async {
     try {
       _hasVibrator = await Vibration.hasVibrator();
-      _batteryLevel = await _battery.batteryLevel;
-
-      _battery.onBatteryStateChanged.listen((BatteryState state) async {
-        _batteryLevel = await _battery.batteryLevel;
-      });
+      _batteryLevel = 100;
     } catch (e) {
       debugPrint('Error checking vibrator: $e');
       _hasVibrator = false;

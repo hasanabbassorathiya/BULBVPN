@@ -5,10 +5,12 @@ import 'dart:io'
 import 'dart:math' show Random;
 
 import 'package:firebase_crashlytics/firebase_crashlytics.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:bulbvpn/core/data/local/vpn_data/vpn_data.dart';
 import 'package:bulbvpn/modules/core/vpn_service.dart';
 import 'package:bulbvpn/shared/providers/connection_state_provider.dart';
+import 'package:bulbvpn/shared/providers/exit_ip_provider.dart';
 import 'package:bulbvpn/shared/providers/vpn_telemetry_provider.dart';
 import 'package:bulbvpn/shared/providers/connect_trace_provider.dart';
 import 'package:bulbvpn/shared/providers/data_proof_provider.dart';
@@ -21,6 +23,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:bulbvpn/modules/core/network.dart';
 import 'package:bulbvpn/modules/core/log.dart';
 import 'package:bulbvpn/modules/core/softether_vpn.dart';
+import 'package:bulbvpn/modules/core/tunnel_proof.dart';
 import 'package:bulbvpn/modules/core/data_plane_probe.dart';
 
 import 'package:bulbvpn/modules/core/network_identity.dart';
@@ -109,7 +112,7 @@ class VpnController {
   /// Hard ceiling for one user-visible connect press. Without this, a picked
   /// country with dead relays could burn the whole press in one dial loop,
   /// leaving the orb on "Connecting" for minutes.
-  static const _androidConnectBudget = Duration(seconds: 100);
+  static const _androidConnectBudget = Duration(seconds: 120);
   static const _appleConnectBudget = Duration(seconds: 55);
 
   Duration get _connectBudget => Platform.isIOS || Platform.isMacOS
@@ -122,7 +125,11 @@ class VpnController {
   /// SoftEther's TLS 443 preflight. A TCP connect is not evidence on
   /// carriers that complete the handshake and then drop the payload, so the
   /// probe performs a full TLS handshake with a mobile-tolerant ceiling.
-  static const _softEtherProbeTimeout = Duration(seconds: 1);
+  ///
+  /// 3 s, not 1 s: on the 15 Dec phone test the proven RO relay needed more
+  /// than one second for a full TLS handshake from Iran, so the 1 s probe
+  /// marked it dead while the faster EE relay (which fails auth) passed.
+  static const _softEtherProbeTimeout = Duration(seconds: 3);
 
   /// A connected SoftEther session is measured once with this request. The
   /// native engine reports CONNECTED as soon as the SSL session is up; a
@@ -130,9 +137,9 @@ class VpnController {
   /// tries to load a page. The probe runs after the orb is already live.
   static const _throughputProbeUrl =
       'https://speed.cloudflare.com/__down?bytes=65536';
-  static const _throughputProbeBytes = 64 * 1024;
-  static const _throughputProbeDeadline = Duration(seconds: 8);
-  static const _throughputHealthyBytes = 24 * 1024;
+  static const _throughputProbeBytes = 16 * 1024;
+  static const _throughputProbeDeadline = Duration(seconds: 6);
+  static const _throughputHealthyBytes = 4 * 1024;
 
   /// Small lookups tried when the bulk host refuses through a community
   /// relay. A session can forward a 300-byte JSON answer while the 64 KiB
@@ -141,19 +148,29 @@ class VpnController {
   static const _smallProbeUrls = <String>[
     'https://ipwho.is/',
     'https://1.1.1.1/cdn-cgi/trace',
+    'https://www.cloudflare.com/cdn-cgi/trace',
   ];
-  static const _smallProbeDeadline = Duration(seconds: 5);
+  // 10 s: a cold TLS handshake through a lossy 400 ms link took 6.3 s on the
+  // emulator while the exit lookup (which retries) proved the tunnel worked.
+  // A 6 s proof deadline marked that relay dead and started a full redial.
+  static const _smallProbeDeadline = Duration(seconds: 10);
 
   /// Steady-state proof that the session still carries traffic.
   ///
   /// Every engine reports "connected" from its handshake. A relay or carrier
   /// that black-holes the forwarding path afterwards leaves the orb green
   /// while nothing works, which is the failure users describe as "it works
-  /// for a few minutes and then stops". Two missed probes (about 40s) drop
+  /// for a few minutes and then stops". Two missed probes (about 30s) drop
   /// the session so the normal recovery path redials a different relay.
-  static const _watchdogInterval = Duration(seconds: 20);
-  static const _watchdogProbeDeadline = Duration(seconds: 6);
+  static const _watchdogInterval = Duration(seconds: 15);
+  static const _watchdogProbeDeadline = Duration(seconds: 10);
   static const _watchdogMissesToDrop = 2;
+
+  /// Down bytes received from the tunnel between two watchdog rounds prove
+  /// the data plane is alive even when the HTTP probe misses. A working JP
+  /// relay carried 10 MB down at 1.3-2.4 Mbps on 17 Dec while the probe
+  /// missed twice, and the watchdog dropped the session.
+  static const _watchdogAliveDownBytes = 8 * 1024;
 
   /// Direct-IP endpoints need no DNS, so a tunnel whose DNS forwarding broke
   /// is not declared dead while it still forwards packets. The second entry
@@ -166,6 +183,7 @@ class VpnController {
 
   /// The relay that reached CONNECTED on the iPhone (18 Oct 19:56Z).
   static const _lastSslKey = 'bulbvpn_last_ssl_v1';
+
   /// Legacy pre-REALITY key, removed on disconnect so stale picks cannot
   /// resurrect a dead relay class.
   static const _lastGoodKey = 'bulbvpn_last_good_server_v1';
@@ -227,6 +245,15 @@ class VpnController {
   bool _warming = false;
   Future<List<RelayTarget>>? _sweepInFlight;
 
+  /// Relays already dialled in the current press. The first phase and the
+  /// fallback used to pick from the same head of the plan, so a blocked plan
+  /// spent the whole budget on one or two addresses.
+  final Set<String> _softEtherTriedThisPress = <String>{};
+
+  /// Relays the TLS sweep found alive in this press. They are appended to the
+  /// plan so the fallback phase can dial them instead of the dead shortlist.
+  final Map<String, RelayTarget> _softEtherSweepSurvivors = <String, RelayTarget>{};
+
   /// One automatic relay switch is allowed per connect press when the tunnel
   /// comes up but carries almost no data. It is consumed by the first switch
   /// so a slow fleet cannot loop the UI between relays.
@@ -237,6 +264,8 @@ class VpnController {
   Timer? _watchdogTimer;
   int _watchdogGeneration = 0;
   bool _watchdogProbeInFlight = false;
+  int _watchdogLastDown = 0;
+  bool _watchdogHaveBaseline = false;
   final WatchdogPolicy _watchdogPolicy = WatchdogPolicy();
 
   DateTime? _connectDeadline;
@@ -292,6 +321,12 @@ class VpnController {
     try {
       await _vpnService.initialize();
       _initialized = true;
+      if (Platform.isAndroid) {
+        // A kill-switch TUN that outlived a failed dial or a killed process
+        // shows "Not connected" while the whole phone has no internet. Lift
+        // it on startup when no tunnel is up.
+        await _releaseStaleLockdown();
+      }
       await _primeNetworkWatcher();
       _log.addLog('[VpnController] VpnController initialized successfully');
     } catch (e, stackTrace) {
@@ -323,6 +358,10 @@ class VpnController {
         _recoveryGeneration++;
         _recoveryTimer?.cancel();
         _recoveryTimer = null;
+        // Remember the live relay: the notifier clears connectedRelayProvider
+        // when the engine reports a drop, before this listener sees the
+        // disconnected edge, so a later read would find nothing to blame.
+        _lastLiveRelay = container.read(connectedRelayProvider);
         // Traffic counters update the state object every second while the
         // status stays connected. Re-arming on those would restart the timer
         // forever and the watchdog would never fire.
@@ -340,14 +379,45 @@ class VpnController {
         _log.addLog(
           '[VpnController] Tunnel dropped unexpectedly; scheduling recovery',
         );
+        unawaited(_blameDroppedRelay(container));
         _scheduleRecovery();
       }
     }, fireImmediately: false);
   }
 
+  /// A connected→disconnected edge with no user action means the tunnel link
+  /// died. Unless the native layer says the underlying network itself went
+  /// away, the relay is the suspect: record the failure and forget its anchor
+  /// so recovery does not spend its first dial on the relay that just dropped.
+  RelayTarget? _lastLiveRelay;
+
+  Future<void> _blameDroppedRelay(ProviderContainer container) async {
+    final relay = container.read(connectedRelayProvider) ?? _lastLiveRelay;
+    _lastLiveRelay = null;
+    if (relay == null) return;
+    final status = await SoftEtherVpn.status();
+    final reason = status.reason;
+    if (reason == 'network_lost' ||
+        reason == 'network_changed' ||
+        reason == 'user') {
+      return;
+    }
+    final network = await _networkForMemory();
+    _reachability.markDead(relayReachabilityKey(relay.dial, relay.port));
+    await RelayMemory.recordDialFailure(relay.dial, network: network);
+    await RelayMemory.forget(relay.dial, network: network, engine: 'softether');
+    _log.addLog(
+      '[VpnController] Relay ${relay.endpoint} dropped the tunnel '
+      '(reason=${reason.isEmpty ? 'unknown' : reason}); '
+      'recovery will not dial it first',
+    );
+  }
+
   void _armWatchdog() {
     _watchdogTimer?.cancel();
     _watchdogProbeInFlight = false;
+    _watchdogLastDown = 0;
+    _watchdogHaveBaseline = false;
     _watchdogPolicy.reset();
     final generation = ++_watchdogGeneration;
     _watchdogTimer = Timer.periodic(_watchdogInterval, (_) {
@@ -364,6 +434,8 @@ class VpnController {
     _watchdogTimer?.cancel();
     _watchdogTimer = null;
     _watchdogProbeInFlight = false;
+    _watchdogLastDown = 0;
+    _watchdogHaveBaseline = false;
     _watchdogPolicy.reset();
     _container?.read(dataProofProvider.notifier).state = null;
   }
@@ -390,18 +462,34 @@ class VpnController {
   void verifyConnectionNow() {
     final container = _container;
     if (container == null) return;
+    if (container.read(connectionStateProvider).status !=
+        ConnectionStatus.connected) {
+      if (Platform.isAndroid) unawaited(_releaseStaleLockdown());
+      return;
+    }
     if (_watchdogGeneration == 0) {
       // A resume can reach here before the drop listener ever saw the
       // connected edge — an adopted or rehydrated tunnel. Arming instead of
       // returning keeps that session from holding a "verified" claim with
       // nothing left to verify it.
-      if (container.read(connectionStateProvider).status !=
-          ConnectionStatus.connected) {
-        return;
-      }
       _armWatchdog();
     }
     unawaited(_watchdogTick(_watchdogGeneration));
+  }
+
+  /// Lifts a kill-switch TUN that has no tunnel behind it. A block that stays
+  /// up while the UI says "Not connected" cuts the phone off from the
+  /// internet, and it also blocks the probes and TLS sweeps the next connect
+  /// needs. A live tunnel or a recovery dial in flight is never touched.
+  Future<void> _releaseStaleLockdown() async {
+    if (!Platform.isAndroid) return;
+    if (_connectInFlight || _recoveryTimer != null) return;
+    final native = await SoftEtherVpn.status();
+    if (native.running || !native.lockedDown) return;
+    _log.addLog(
+      '[VpnController] Releasing stale kill-switch block: no tunnel is up',
+    );
+    await SoftEtherVpn.releaseLockdown();
   }
 
   /// One liveness round. The probe is active on purpose: an idle tunnel
@@ -424,8 +512,23 @@ class VpnController {
     }
     _watchdogProbeInFlight = true;
     try {
-      final ok = await _watchdogProbe(generation);
+      // Down bytes received from the tunnel since the last round are proof of
+      // forwarding too. Only DOWN counts: the device's own outbound packets
+      // fill the UP counter even when the relay black-holes everything.
+      final down = state.totalDownload;
+      final downDelta = _watchdogHaveBaseline ? down - _watchdogLastDown : 0;
+      _watchdogLastDown = down;
+      _watchdogHaveBaseline = true;
+      final probed = await _watchdogProbe(generation);
       if (generation != _watchdogGeneration) return;
+      final carried = downDelta >= _watchdogAliveDownBytes;
+      final ok = probed || carried;
+      if (ok && !probed) {
+        _log.addLog(
+          '[VpnController] Data-plane probe missed, but the tunnel carried '
+          '${downDelta ~/ 1024} KiB down since the last check; keeping it',
+        );
+      }
       final hadMisses = _watchdogPolicy.misses > 0;
       final wasVerified = _watchdogPolicy.verified;
       final drop = _watchdogPolicy.record(ok: ok);
@@ -1137,7 +1240,7 @@ class VpnController {
           '${picked.map((t) => '${t.countryCode}:${t.dial}/${t.source}').join(', ')}'
           '${picked.length > beforeEscape ? ' (includes escape)' : ''}',
         );
-        return picked;
+        return withSweepSurvivors(picked, _softEtherSweepSurvivors.values);
       }
 
       final network = await _networkForMemory();
@@ -1271,21 +1374,22 @@ class VpnController {
           proven: provenDials,
         );
         final plan = _foreignFirst([...anchored, ...byHistory]);
+        final full = withSweepSurvivors(plan, _softEtherSweepSurvivors.values);
         _log.addLog(
           '[VpnController] SoftEther plan (auto, '
           '${premium ? 'premium' : 'free'}): '
-          '${plan.map((t) => '${t.countryCode}:${t.dial}').join(', ')}',
+          '${full.map((t) => '${t.countryCode}:${t.dial}').join(', ')}',
         );
-        return plan;
+        return full;
       }
     } catch (e) {
       _log.addLog('[VpnController] SoftEther target list failed: $e');
     }
     final hosts = await SoftEtherVpn.hosts();
-    return [
+    return withSweepSurvivors([
       for (final host in hosts)
         RelayTarget(dial: host, sni: host, source: 'fallback'),
-    ];
+    ], _softEtherSweepSurvivors.values);
   }
 
   /// Auto-connect ordering. Free keeps the plain measured-ping order; Premium
@@ -1331,6 +1435,30 @@ class VpnController {
   /// with a relay inside the device's own country gives them the same answer
   /// as no VPN. Foreign exits go first, but local ones stay in the list: when
   /// a carrier blocks every foreign relay, the local exit is still a tunnel.
+  /// Relays this network already carried a session through come before ones
+  /// that only answered a probe. A TLS handshake proves reachability, not
+  /// that the relay will accept the VPN session (EE answered TLS and timed
+  /// out at auth on the 15 Dec phone test while the proven RO relay worked).
+  List<RelayTarget> _anchorFirst(
+    List<RelayTarget> targets,
+    Map<String, int> rtt,
+  ) {
+    // 'softether' is the source stamped on relays saved by _markRelayConnected
+    // (RelayMemory.provenRelays), so it is the strongest session proof. The
+    // hard-coded 'proven' relays are not anchors here: RelayMemory history
+    // already promotes them while they work, and must be able to sink them
+    // after a failure on this network instead of dialling them first again.
+    const anchors = {'network-memory', 'last-good', 'softether'};
+    int anchorRank(RelayTarget t) => anchors.contains(t.source) ? 0 : 1;
+    final ordered = List<RelayTarget>.of(targets);
+    ordered.sort((a, b) {
+      final byAnchor = anchorRank(a).compareTo(anchorRank(b));
+      if (byAnchor != 0) return byAnchor;
+      return (rtt[a.dial] ?? 1 << 20).compareTo(rtt[b.dial] ?? 1 << 20);
+    });
+    return ordered;
+  }
+
   List<RelayTarget> _foreignFirst(List<RelayTarget> targets) {
     if (HomeRegion.countryCode == null) return targets;
     final away = <RelayTarget>[];
@@ -1413,6 +1541,13 @@ class VpnController {
       return;
     }
     if (!slowRotation) _slowSoftEtherRotationArmed = true;
+    // The tried set spans one press: the slow rotation inside a press keeps
+    // it so the next dial is a fresh relay, while a new press or a fresh
+    // recovery attempt starts with every relay available again.
+    if (!slowRotation) {
+      _softEtherTriedThisPress.clear();
+      _softEtherSweepSurvivors.clear();
+    }
     _connectQueued = false;
     _connectInFlight = true;
     if (!auto) {
@@ -1578,6 +1713,13 @@ class VpnController {
     loggerNotifier.setLoading();
     _vibrationService.vibrateHeartbeat();
 
+    if (Platform.isAndroid) {
+      // A kill-switch TUN from an earlier drop blocks the connectivity check,
+      // every probe and every TLS sweep. Lift it before measuring the network;
+      // the native service re-arms it if this attempt fails.
+      await SoftEtherVpn.releaseLockdown();
+    }
+
     final networkIsConnected = await NetworkStatus.checkConnectivity();
     if (!networkIsConnected) {
       _log.addLog('[VpnController] No internet connection');
@@ -1592,7 +1734,9 @@ class VpnController {
       final profile = await _vpnService.ensureAppleVpnProfile();
       _log.addLog('[VpnController] Apple VPN profile ready: $profile');
       if (!profile) {
-        connectionNotifier.setError(detail: 'Allow the VPN prompt in Settings, then try again');
+        connectionNotifier.setError(
+          detail: 'Allow the VPN prompt in Settings, then try again',
+        );
         _vibrationService.vibrateError();
         return;
       }
@@ -1616,7 +1760,9 @@ class VpnController {
             serverLabel: _serverLabel,
           );
         } catch (_) {}
-        connectionNotifier.setError(detail: "Couldn't connect on this network. Try again.");
+        connectionNotifier.setError(
+          detail: "Couldn't connect on this network. Try again.",
+        );
         _vibrationService.vibrateError();
         return;
       }
@@ -1635,7 +1781,9 @@ class VpnController {
       // INCOMPATIBLE_LOCAL_PROXY, and each of its ~12 retries burned seconds
       // before the SoftEther fallback. The native packet tunnel is the proven
       // macOS path, so dial SoftEther straight away and skip REALITY.
-      _log.addLog('[VpnController] macOS: skipping REALITY, dialling SoftEther');
+      _log.addLog(
+        '[VpnController] macOS: skipping REALITY, dialling SoftEther',
+      );
       if (await _tryAppleSoftEther(container, connectionNotifier)) {
         return;
       }
@@ -1666,24 +1814,34 @@ class VpnController {
         'reality',
         network: network,
       );
-      final policy = AndroidDialPolicy.decide(
-        importedProfile: _serverConfig != null,
-        softEtherStreak: softEtherStreak,
-        realityStreak: realityStreak,
-        remaining: _budgetRemaining,
-      );
       // The Protocol setting on the settings screen is a promise, not a hint.
       // It was never read here, so pinning REALITY (or VPN Gate) still dialled
       // the other engine first. A pinned engine is the only one dialled.
       final preferred = await ProtocolPreferenceStore.load();
       final pinnedReality = preferred == PreferredProtocol.reality;
       final pinnedSoftEther = preferred == PreferredProtocol.softether;
+      final policy = AndroidDialPolicy.decide(
+        importedProfile: _serverConfig != null,
+        // A pinned SoftEther ignores the network streak: the user asked for
+        // this engine, so it must get its full dial window instead of being
+        // skipped by the automatic order.
+        softEtherStreak: pinnedSoftEther ? 0 : softEtherStreak,
+        realityStreak: realityStreak,
+        remaining: _budgetRemaining,
+      );
       final softEtherFirst = pinnedReality
           ? false
           : pinnedSoftEther
           ? policy.softEtherDials > 0
           : policy.softEtherFirst;
-      final realityAllowed = !pinnedSoftEther;
+      final realityAllowed =
+          !pinnedSoftEther && (pinnedReality || policy.realityAllowed);
+      if (!pinnedSoftEther && !policy.realityAllowed) {
+        _log.addLog(
+          '[VpnController] REALITY skipped: failed $realityStreak times on '
+          'this network; the budget goes to SoftEther',
+        );
+      }
       _log.addLog(
         '[VpnController] Android dial order: '
         '${softEtherFirst ? 'SoftEther -> REALITY' : 'REALITY -> SoftEther'} '
@@ -1720,12 +1878,19 @@ class VpnController {
         try {
           await SoftEtherVpn.disconnect(reason: 'fallback');
         } catch (_) {}
+        // A dial that failed honestly may have armed the kill-switch TUN. It
+        // would block REALITY's own data probes, so lift it before handing
+        // over; the next drop re-arms it.
+        await SoftEtherVpn.releaseLockdown();
         if (_budgetRemaining <
             RealityEngine.connectTimeout + RealityEngine.tunnelProbeTimeout) {
           _log.addLog(
             '[VpnController] SoftEther spent the budget; no time left for a '
             'REALITY handshake and its data gate',
           );
+          if (Platform.isAndroid && await SoftEtherVpn.engageLockdown()) {
+            _log.addLog('[VpnController] Kill switch armed after failed connect');
+          }
           connectionNotifier.setError(
             detail: "Couldn't connect on this network. Try again.",
           );
@@ -1735,7 +1900,10 @@ class VpnController {
       }
 
       if (realityAllowed &&
-          await _tryReality(container, connectionNotifier)) {
+          await _tryReality(container, connectionNotifier,
+              reserveForFallback: pinnedReality
+                  ? Duration.zero
+                  : const Duration(seconds: 30))) {
         return;
       }
       if (_manualDisconnect || _connectQueued) return;
@@ -1745,10 +1913,10 @@ class VpnController {
         softEtherStreak: softEtherStreak,
         remaining: _budgetRemaining,
       );
-      if (!softEtherFirst &&
-          !pinnedReality &&
-          fallback.softEtherDials > 0) {
-        // REALITY ran first and failed; give VPN Gate the rest of the budget.
+      if (!pinnedReality && fallback.softEtherDials > 0) {
+        // REALITY failed (or SoftEther's first phase was cut by our timer):
+        // give VPN Gate the rest of the budget.
+        await SoftEtherVpn.releaseLockdown();
         if (await _tryAppleSoftEther(
           container,
           connectionNotifier,
@@ -1765,6 +1933,9 @@ class VpnController {
         } catch (_) {}
       }
 
+      if (Platform.isAndroid && await SoftEtherVpn.engageLockdown()) {
+        _log.addLog('[VpnController] Kill switch armed after failed connect');
+      }
       _log.addLog(
         _realityDialsAttempted == 0
             ? '[VpnController] No tunnel on Android: SoftEther and '
@@ -1783,7 +1954,9 @@ class VpnController {
           serverLabel: _serverLabel,
         );
       } catch (_) {}
-      connectionNotifier.setError(detail: "Couldn't connect on this network. Try again.");
+      connectionNotifier.setError(
+        detail: "Couldn't connect on this network. Try again.",
+      );
       _vibrationService.vibrateError();
       return;
     }
@@ -1793,7 +1966,9 @@ class VpnController {
       _log.addLog('[VpnController] Windows permission result: $ok');
       if (!ok) {
         _log.addLog('[VpnController] Windows VPN permission denied');
-        connectionNotifier.setError(detail: 'VPN permission was denied. Allow it in system settings.');
+        connectionNotifier.setError(
+          detail: 'VPN permission was denied. Allow it in system settings.',
+        );
         _vibrationService.vibrateError();
         return;
       }
@@ -1802,7 +1977,9 @@ class VpnController {
         '[VpnController] No tunnel on Windows: REALITY/XHTTP dialled '
         '$_realityDialsAttempted candidates and none moved data',
       );
-      connectionNotifier.setError(detail: "Couldn't connect on this network. Try again.");
+      connectionNotifier.setError(
+        detail: "Couldn't connect on this network. Try again.",
+      );
       _vibrationService.vibrateError();
       return;
     }
@@ -1819,7 +1996,9 @@ class VpnController {
       return;
     }
     _log.addLog('[VpnController] No working path on this network');
-    connectionNotifier.setError(detail: "Couldn't connect on this network. Try again.");
+    connectionNotifier.setError(
+      detail: "Couldn't connect on this network. Try again.",
+    );
     _vibrationService.vibrateError();
     try {
       await _analyticsService.logVpnFailed(
@@ -1914,6 +2093,13 @@ class VpnController {
     final untested = <RelayTarget>[];
     final previouslyDead = <RelayTarget>[];
     final rtt = <String, int>{};
+    // A relay dialled earlier in this press is not a candidate again, even if
+    // its TLS port still answers. Returning it here made the fallback spend
+    // its phase re-probing and then skipping the same relays.
+    final triedDials = {
+      for (final key in _softEtherTriedThisPress)
+        if (key.contains(':')) key.substring(0, key.lastIndexOf(':')),
+    };
     for (final target in targets) {
       final probe = _reachability.lookup(
         relayReachabilityKey(target.dial, target.port),
@@ -1941,7 +2127,12 @@ class VpnController {
             warmKeys.contains(key) ||
             target.source == 'network-memory' ||
             target.source == 'last-good' ||
-            target.source == 'selected';
+            target.source == 'selected' ||
+            target.source == 'softether' ||
+            target.source == 'proven' ||
+            // A sweep survivor was TLS-probed alive in this very press; it
+            // does not need a second probe before its dial.
+            target.source == 'sweep';
         if (!trusted || !seen.add(key)) continue;
         final probe = _reachability.lookup(key);
         if (probe != null && !probe.ok) continue;
@@ -1952,10 +2143,11 @@ class VpnController {
           '[VpnController] Dialling proved relays without a probe: '
           '${immediate.map((t) => t.endpoint).join(', ')}',
         );
-        immediate.sort(
-          (a, b) => (rtt[a.dial] ?? 1 << 20).compareTo(rtt[b.dial] ?? 1 << 20),
-        );
-        return _foreignFirst(immediate);
+        // Relays this network actually carried a session through outrank ones
+        // that only answered a TLS probe: on the 15 Dec phone test the
+        // faster TLS responder (EE) failed its handshake while the proven RO
+        // relay connected.
+        return _foreignFirst(_anchorFirst(immediate, rtt));
       }
     }
 
@@ -2011,20 +2203,26 @@ class VpnController {
       // giving up on SoftEther entirely.
       final fresh = await _freshCandidates();
       if (generation != _rotationGeneration) return const <RelayTarget>[];
-      final seen = targets.map((t) => t.dial).toSet();
+      final seen = {
+        ...targets.map((t) => t.dial),
+        ...triedDials,
+      };
       // The mapping lives in one place so the test can drive the same code the
       // connect path uses when the bundled catalog produced nothing reachable.
-      final freshTargets = candidateDialTargets(
-        fresh,
-        seen: seen,
-        limit: 8,
-        accept: (candidate) {
-          if (!_strictSelection || _serverCountryCode.isEmpty) return true;
-          final sameServer = _serverIp != null && candidate.ip == _serverIp;
-          final sameCountry =
-              candidate.countryCode.toUpperCase() == _serverCountryCode;
-          return sameServer || sameCountry;
-        },
+      final freshTargets = untriedTargets(
+        candidateDialTargets(
+          fresh,
+          seen: seen,
+          limit: 8,
+          accept: (candidate) {
+            if (!_strictSelection || _serverCountryCode.isEmpty) return true;
+            final sameServer = _serverIp != null && candidate.ip == _serverIp;
+            final sameCountry =
+                candidate.countryCode.toUpperCase() == _serverCountryCode;
+            return sameServer || sameCountry;
+          },
+        ),
+        _softEtherTriedThisPress,
       );
       if (freshTargets.isNotEmpty) {
         final probes = await _probeSoftEther(freshTargets);
@@ -2063,31 +2261,39 @@ class VpnController {
     // shortlist is lying about this network and the rest of the catalog has
     // to be asked. This is the difference between "VPN Gate is blocked" and
     // "the eight relays we happened to list are blocked".
-    if (reachable.length < 2 && container != null) {
+    if (untriedTargets(reachable, _softEtherTriedThisPress).length < 2 &&
+        container != null) {
       final swept = await _sweepSoftEther(
         container,
-        {for (final target in targets) target.dial, ...dead.map((t) => t.dial)},
+        {
+          for (final target in targets) target.dial,
+          ...dead.map((t) => t.dial),
+          ...triedDials,
+        },
         generation,
         rtt,
       );
       if (generation != _rotationGeneration) return const <RelayTarget>[];
-      for (final target in swept) {
+      for (final target in untriedTargets(swept, _softEtherTriedThisPress)) {
         if (reachable.any((t) => t.dial == target.dial)) continue;
         reachable.add(target);
       }
     }
 
-    // Order by measured TLS RTT: the handshake already pays the carrier's
-    // round trip, so the tunnel that comes up first is the one closest to us.
-    reachable.sort(
-      (a, b) => (rtt[a.dial] ?? 1 << 20).compareTo(rtt[b.dial] ?? 1 << 20),
-    );
-    final ordered = _foreignFirst(reachable);
+    // Proven relays first, then by measured TLS RTT: the handshake already
+    // pays the carrier's round trip, so the tunnel that comes up first among
+    // equals is the one closest to us. Relays already dialled in this press
+    // are removed here so the dial loop never receives a target it will skip.
+    final usable = untriedTargets(reachable, _softEtherTriedThisPress);
+    final ordered = _foreignFirst(_anchorFirst(usable, rtt));
 
     if (ordered.isEmpty) {
       _log.addLog(
-        '[VpnController] No reachable SoftEther relay for '
-        '${_strictSelection ? _serverLabel : 'auto'}; skipping SoftEther',
+        reachable.isEmpty
+            ? '[VpnController] No reachable SoftEther relay for '
+                '${_strictSelection ? _serverLabel : 'auto'}; skipping SoftEther'
+            : '[VpnController] ${reachable.length} reachable SoftEther '
+                'relay/relays were already dialled in this press; none left',
       );
     } else if (_strictSelection) {
       final escape = ordered
@@ -2203,6 +2409,13 @@ class VpnController {
         rtt[slice[j].dial] = probe.$2;
       }
       if (survivors.length >= 2) break;
+    }
+    for (final survivor in survivors) {
+      _softEtherSweepSurvivors[relayReachabilityKey(
+            survivor.dial,
+            survivor.port,
+          )] =
+          survivor;
     }
     _log.addLog(
       '[VpnController] TLS sweep: ${survivors.length} relay(s) alive on this '
@@ -2349,7 +2562,9 @@ class VpnController {
     required bool holdEngine,
   }) async {
     // Let the TUN and the relay's forwarding path settle before judging it.
-    await Future<void>.delayed(const Duration(seconds: 2));
+    // A 500 ms settle is enough for the routed interface to be live; the
+    // full 2 s was only padding and delayed every Connected claim.
+    await Future<void>.delayed(const Duration(milliseconds: 500));
     if (_manualDisconnect || generation != _rotationGeneration) return;
     // `analyzing` is the state this probe is the authority over: the engines
     // that reach here claim the handshake first and wait for this answer.
@@ -2359,24 +2574,34 @@ class VpnController {
         judged != ConnectionStatus.analyzing) {
       return;
     }
+    // The connect-time claim now requires an HTTP answer through the tunnel.
+    // Native TUN counters can still rise on broadcast/junk traffic, so they
+    // are no longer enough to claim Connected; the watchdog keeps using them
+    // as a tolerance for an already-connected session.
     final watch = Stopwatch()..start();
-    var bytes = await _downloadThroughTunnel(
+    // A free relay needs several seconds for a cold DNS + TLS handshake after
+    // the tunnel comes up. A 4 s bulk probe followed by a 3 s single-host
+    // lookup called working JP and RO relays "0 bytes" while the exit-IP
+    // lookup through the same tunnel had just answered. Race the bulk
+    // download against the small lookups instead, each with a 6 s deadline.
+    final bulkFuture = _downloadThroughTunnel(
       _throughputProbeBytes,
       _throughputProbeDeadline,
     );
-    // Nothing from the bulk host is not the same as nothing through the
-    // tunnel. Ask a small lookup before naming the relay dead.
-    var smallProof = false;
-    if (bytes == 0) {
-      final fallback = await _smallBodyThroughTunnel(_smallProbeDeadline);
-      if (fallback > 0) {
-        smallProof = true;
-        bytes = fallback;
-        _log.addLog(
-          '[VpnController] Bulk probe empty; a small lookup answered through '
-          '${relay.endpoint} — the tunnel does forward',
-        );
-      }
+    final smallFuture = firstPositiveBytes([
+      _smallBodyThroughTunnel(_smallProbeDeadline),
+      _exitIpProof(container, _smallProbeDeadline),
+    ]);
+    // Race the probes: a small lookup answering in 200 ms must promote the
+    // session at once instead of waiting out the bulk host's 6 s deadline.
+    final proof = await firstTunnelProof(bulk: bulkFuture, small: smallFuture);
+    var bytes = proof.bytes;
+    var smallProof = proof.smallLookup;
+    if (smallProof) {
+      _log.addLog(
+        '[VpnController] A lookup answered through ${relay.endpoint} '
+        'before the bulk probe finished — the tunnel does forward',
+      );
     }
     if (bytes < 0) {
       _log.addLog(
@@ -2477,6 +2702,15 @@ class VpnController {
         _reachability.markDead(relayReachabilityKey(relay.dial, relay.port));
         await RelayMemory.recordDialFailure(relay.dial, network: network);
         await RelayMemory.recordEngineOutcome(engine, false, network: network);
+        // A relay that handshook but forwarded nothing must not stay the
+        // network anchor or the last-good pick: the next press would dial the
+        // same dead relay first and burn another full window on it.
+        await RelayMemory.forget(relay.dial, network: network, engine: engine);
+        try {
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.remove(_lastSslKey);
+          await prefs.remove(_lastGoodKey);
+        } catch (_) {}
         if (_manualDisconnect || generation != _rotationGeneration) return;
         // Release the interface we are about to call dead. An app that says
         // Disconnected while its own TUN is still installed is the split-brain
@@ -2542,14 +2776,39 @@ class VpnController {
   /// the bulk probe came back empty: it answers "does this relay forward
   /// payload at all?", which is a different question from "how fast is it?".
   Future<int> _smallBodyThroughTunnel(Duration deadline) async {
-    final end = DateTime.now().add(deadline);
-    for (final url in _smallProbeUrls) {
-      final left = end.difference(DateTime.now());
-      if (left <= Duration.zero) break;
-      final bytes = await _downloadThroughTunnel(2048, left, url: url);
-      if (bytes > 0) return bytes;
-    }
-    return 0;
+    // Every host gets the full deadline and they run together: one slow or
+    // filtered host must not spend the budget before the next one is tried.
+    // The first positive answer wins at once; waiting for every host made a
+    // fast answer sit behind two 6 s timeouts.
+    return firstPositiveBytes([
+      for (final url in _smallProbeUrls)
+        _downloadThroughTunnel(2048, deadline, url: url),
+    ]);
+  }
+
+  /// Resolves with 1 when the in-app exit-IP lookup answers through the fresh
+  /// tunnel (an address that differs from the device's own), or 0 after
+  /// [deadline]. The exit lookup starts as soon as the handshake is up and
+  /// retries by itself, so a slow first TLS round must not let the proof
+  /// declare a working relay dead and start a full redial.
+  Future<int> _exitIpProof(ProviderContainer container, Duration deadline) {
+    if (container.read(exitIpProvider) != null) return Future.value(1);
+    final done = Completer<int>();
+    final sub = container.listen<ExitIpInfo?>(
+      exitIpProvider,
+      (previous, next) {
+        if (next != null && next.ip.isNotEmpty && !done.isCompleted) {
+          done.complete(1);
+        }
+      },
+    );
+    final timer = Timer(deadline, () {
+      if (!done.isCompleted) done.complete(0);
+    });
+    return done.future.whenComplete(() {
+      timer.cancel();
+      sub.close();
+    });
   }
 
   Future<int> _downloadThroughTunnel(
@@ -2578,8 +2837,11 @@ class VpnController {
           received += chunk.length;
           if (received >= maxBytes) break;
         }
-      } catch (_) {
+      } catch (error) {
         // A failed request is evidence too: the caller sees zero throughput.
+        debugPrint(
+          '[ThroughputProbe] $url failed after ${received}B: $error',
+        );
       } finally {
         timer.cancel();
         client.close(force: true);
@@ -2608,9 +2870,15 @@ class VpnController {
     // The phase clock starts before the probe: a slow TLS sweep is dead time
     // for the user too, so it counts against the phase the policy set.
     final watch = Stopwatch()..start();
-    bool exhausted() =>
-        phaseBudget != null && watch.elapsed >= phaseBudget;
-    final targets = await _softEtherTargets(container);
+    bool exhausted() => phaseBudget != null && watch.elapsed >= phaseBudget;
+    final allTargets = await _softEtherTargets(container);
+    final targets = untriedTargets(allTargets, _softEtherTriedThisPress);
+    if (allTargets.isNotEmpty && targets.isEmpty) {
+      _log.addLog(
+        '[VpnController] SoftEther plan spent: all ${allTargets.length} '
+        'candidates were already dialled in this press',
+      );
+    }
     if (targets.isEmpty || generation != _rotationGeneration) return false;
     if (exhausted()) {
       _log.addLog(
@@ -2684,24 +2952,27 @@ class VpnController {
     final traceTotal = targets.length < maxDials ? targets.length : maxDials;
     final watch = phaseWatch ?? (Stopwatch()..start());
     var dial = 0;
-    for (final target in targets.take(maxDials)) {
+    targetsLoop: for (final target in targets.take(maxDials)) {
       if (generation != _rotationGeneration) return false;
-      if (phaseBudget != null && watch.elapsed >= phaseBudget) {
-        _log.addLog(
-          '[VpnController] SoftEther phase cap '
-          '${phaseBudget.inSeconds}s reached; leaving the rest of the '
-          'budget to the other engine',
-        );
-        return false;
-      }
-      // A single stalled handshake must not outlive the phase. Take the
-      // smaller of what the phase has left and the per-dial ceiling.
-      Duration? cap;
       if (phaseBudget != null) {
-        cap = phaseBudget - watch.elapsed;
+        final remaining = phaseBudget - watch.elapsed;
+        // The probe runs on the phase clock. Do not cut a dial that still has
+        // a full handshake window because the phase looks 1-2s short of it.
+        if (remaining <= Duration.zero ||
+            (dial > 0 && remaining < AndroidDialPolicy.minimumDialWindow)) {
+          _log.addLog(
+            '[VpnController] SoftEther phase cap '
+            '${phaseBudget.inSeconds}s reached; leaving the rest of the '
+            'budget to the other engine',
+          );
+          return false;
+        }
       }
-      if (dialTimeout != null && (cap == null || dialTimeout < cap)) {
-        cap = dialTimeout;
+      // No dial is ever cut under the measured handshake window; a phase cut
+      // below it can only kill a relay that was still connecting.
+      var cap = dialTimeout;
+      if (cap != null && cap < AndroidDialPolicy.minimumDialWindow) {
+        cap = AndroidDialPolicy.minimumDialWindow;
       }
       if (cap != null && cap <= Duration.zero) return false;
       if (_manualDisconnect) {
@@ -2711,6 +2982,8 @@ class VpnController {
         return false;
       }
       if (_connectQueued) return false;
+      final targetKey = relayReachabilityKey(target.dial, target.port);
+      if (!_softEtherTriedThisPress.add(targetKey)) continue;
       dial++;
       connectionNotifier.setConnecting();
       _publishTrace(
@@ -2726,83 +2999,147 @@ class VpnController {
       // Native tunnel: the platform channel owns dialing. The 40s channel
       // timeout is the ceiling, but the phase cap wins when it is shorter so
       // the fallback engine still gets its reserved window.
-      final connectFuture = SoftEtherVpn.connect(
-        dial: target.dial,
-        sni: target.sni,
-        port: target.port,
-      );
-      final dialCap = cap;
-      final dialCapSeconds = dialCap?.inSeconds ?? 0;
-      final result = dialCap == null
-          ? await connectFuture
-          : await connectFuture.timeout(
-              dialCap,
-              onTimeout: () {
-                _log.addLog(
-                  '[VpnController] SoftEther dial ${target.dial} hit the '
-                  '${dialCapSeconds}s cap; handing the budget to the next '
-                  'engine',
-                );
-                // Stop the native handshake so it cannot install a TUN
-                // underneath the engine that starts next.
-                unawaited(SoftEtherVpn.disconnect(reason: 'fallback'));
-                return (ok: false, detail: 'phase cap');
-              },
-            );
-      // Engine missing on this platform (e.g. no native tunnel outside
-      // Android/iOS targets): fail fast without scoring the relays, which
-      // were never actually dialled.
-      if (result.detail == 'tunnel not available on this platform') {
-        _log.addLog(
-          '[VpnController] SoftEther engine unavailable; skipping dial loop',
+      var busyRetries = 0;
+      while (true) {
+        final connectFuture = SoftEtherVpn.connect(
+          dial: target.dial,
+          sni: target.sni,
+          port: target.port,
         );
-        return false;
-      }
-      if (generation != _rotationGeneration) return false;
-      if (_manualDisconnect) {
-        try {
-          await SoftEtherVpn.disconnect(reason: 'user');
-        } catch (_) {}
-        return false;
-      }
-      if (_connectQueued) return false;
-      if (result.ok) {
-        _log.addLog('[VpnController] CONNECTED via SoftEther ${target.dial}');
-        final relay = target.copyWith(source: 'softether');
-        await _markRelayConnected(
-          container,
-          connectionNotifier,
-          relay,
-          holdEngine: false,
-        );
-        unawaited(
-          _verifyTunnelThroughput(
-            relay,
+        final dialCap = cap;
+        final dialCapSeconds = dialCap?.inSeconds ?? 0;
+        final result = dialCap == null
+            ? await connectFuture
+            : await connectFuture.timeout(
+                dialCap,
+                onTimeout: () {
+                  _log.addLog(
+                    '[VpnController] SoftEther dial ${target.dial} hit the '
+                    '${dialCapSeconds}s cap; trying the next relay',
+                  );
+                  // Stop the native handshake so it cannot install a TUN
+                  // underneath the engine that starts next.
+                  unawaited(SoftEtherVpn.disconnect(reason: 'fallback'));
+                  return (ok: false, detail: 'phase cap');
+                },
+              );
+        // Engine missing on this platform (e.g. no native tunnel outside
+        // Android/iOS targets): fail fast without scoring the relays, which
+        // were never actually dialled.
+        if (result.detail == 'tunnel not available on this platform') {
+          _log.addLog(
+            '[VpnController] SoftEther engine unavailable; skipping dial loop',
+          );
+          return false;
+        }
+        if (generation != _rotationGeneration) return false;
+        if (_manualDisconnect) {
+          try {
+            await SoftEtherVpn.disconnect(reason: 'user');
+          } catch (_) {}
+          return false;
+        }
+        if (_connectQueued) return false;
+        if (result.ok) {
+          _log.addLog('[VpnController] CONNECTED via SoftEther ${target.dial}');
+          final relay = target.copyWith(source: 'softether');
+          await _markRelayConnected(
             container,
-            generation,
             connectionNotifier,
-            engine: 'softether',
+            relay,
             holdEngine: false,
-          ),
-        );
-        return true;
-      }
-      if (result.detail == 'phase cap') {
-        // Our timer ended this dial, not the network. Neither the relay nor
-        // the engine earned a failure for it.
+          );
+          unawaited(
+            _verifyTunnelThroughput(
+              relay,
+              container,
+              generation,
+              connectionNotifier,
+              engine: 'softether',
+              holdEngine: false,
+            ),
+          );
+          return true;
+        }
+        if (result.detail == 'phase cap') {
+          // Our timer ended this dial, not the network. Neither the relay nor
+          // the engine earned a failure for it. When the phase still has room,
+          // the next relay gets its turn instead of abandoning the engine.
+          _log.addLog(
+            '[VpnController] SoftEther ${target.dial} was cut by the phase cap; '
+            'not scoring the relay or the engine',
+          );
+          if (phaseBudget != null && watch.elapsed >= phaseBudget) return false;
+          // Stop the old native handshake completely before dialling the next
+          // relay: a new connect must not race a session still tearing down.
+          await SoftEtherVpn.disconnect(reason: 'fallback');
+          await _waitForNativeIdle();
+          continue targetsLoop;
+        }
+        if (result.detail == 'busy') {
+          // A previous handshake is still unwinding on the native side. This
+          // relay was never dialled, so do not score it or the engine. Wait
+          // for the native client to go idle and retry the same relay once;
+          // moving on would burn a candidate and a dial slot.
+          if (busyRetries == 0) {
+            busyRetries++;
+            _log.addLog(
+              '[VpnController] SoftEther ${target.dial} hit busy; waiting '
+              'for the native client to go idle, then retrying the same relay',
+            );
+            await SoftEtherVpn.disconnect(reason: 'cleanup');
+            await _waitForNativeIdle();
+            if (generation != _rotationGeneration) return false;
+            if (_manualDisconnect || _connectQueued) {
+              return false;
+            }
+            continue;
+          }
+          _log.addLog(
+            '[VpnController] SoftEther ${target.dial} still busy after the '
+            'wait; skipping it without scoring the relay',
+          );
+          // It was never actually dialled, so a later phase may try it again.
+          _softEtherTriedThisPress.remove(targetKey);
+          continue targetsLoop;
+        }
+        _softEtherHonestFailures++;
         _log.addLog(
-          '[VpnController] SoftEther ${target.dial} was cut by the phase cap; '
-          'not scoring the relay or the engine',
+          '[VpnController] SoftEther failed ${target.dial}: ${result.detail}',
         );
-        return false;
+        await _recordSoftEtherFailure(target);
+        // The native service sends the failure result before its worker has
+        // finished tearing down. Start the next relay only after that teardown
+        // is idle, so it cannot come back as busy or receive a stale result.
+        final phaseLeft = phaseBudget == null
+            ? const Duration(days: 1)
+            : phaseBudget - watch.elapsed;
+        final hasAnotherDial =
+            dial < maxDials &&
+            dial < targets.length &&
+            phaseLeft > const Duration(seconds: 1);
+        if (hasAnotherDial) {
+          await SoftEtherVpn.disconnect(reason: 'fallback');
+          await _waitForNativeIdle();
+        }
+        continue targetsLoop;
       }
-      _softEtherHonestFailures++;
-      _log.addLog(
-        '[VpnController] SoftEther failed ${target.dial}: ${result.detail}',
-      );
-      await _recordSoftEtherFailure(target);
     }
     return false;
+  }
+
+  /// Waits up to 6 s for the native SoftEther client and its handshake worker
+  /// to go idle. A dial that starts while the old worker is still unwinding
+  /// is rejected as `busy` by the service and wastes a relay turn.
+  Future<void> _waitForNativeIdle() async {
+    for (var i = 0; i < 30; i++) {
+      final diag = await SoftEtherVpn.diagnostics();
+      if (diag == null ||
+          (diag['clientAlive'] != true && diag['connectInFlight'] != true)) {
+        return;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    }
   }
 
   /// Publishes the REALITY relay that carries the session.
@@ -2901,8 +3238,9 @@ class VpnController {
   /// relay is recorded as failed and the loop moves to the next one.
   Future<bool> _tryReality(
     ProviderContainer container,
-    ConnectionStateNotifier connectionNotifier,
-  ) async {
+    ConnectionStateNotifier connectionNotifier, {
+    Duration reserveForFallback = Duration.zero,
+  }) async {
     if (!RealityEngine.instance.isSupported) return false;
     // Load every independent data source in parallel so the first dial starts
     // as soon as possible. settings/vault gate the early exit, network and
@@ -2951,9 +3289,7 @@ class VpnController {
     // switch off leaves the user's own servers running.
     final List<RealityRelay> catalog;
     try {
-      catalog = settings.usable
-          ? [...vault, ...await catalogFuture]
-          : vault;
+      catalog = settings.usable ? [...vault, ...await catalogFuture] : vault;
     } catch (e) {
       _log.addLog('[VpnController] REALITY catalog unavailable: $e');
       return false;
@@ -3033,12 +3369,15 @@ class VpnController {
       // budget abort cut it off. Derived from the engine's own timeouts so it
       // cannot rot when they change, and no longer padded for a SoftEther
       // fallback that no longer exists on Android.
-      if (_budgetRemaining <
-          RealityEngine.connectTimeout + RealityEngine.tunnelProbeTimeout) {
+      final neededForDial =
+          RealityEngine.connectTimeout + RealityEngine.tunnelProbeTimeout;
+      final availableForReality = _budgetRemaining - reserveForFallback;
+      if (availableForReality < neededForDial) {
         _log.addLog(
           '[VpnController] REALITY stopped with '
-          '${_budgetRemaining.inSeconds}s of connect budget left — not enough '
-          'for another handshake and its data gate',
+          '${_budgetRemaining.inSeconds}s of connect budget left — '
+          '${reserveForFallback.inSeconds}s reserved for the SoftEther '
+          'fallback',
         );
         break;
       }
@@ -3102,14 +3441,13 @@ class VpnController {
           '${probe?.error ?? 'no probe'}); trying the next relay',
         );
         try {
-          _container?.read(vpnTelemetryProvider.notifier).state =
-              VpnTelemetry(
-                fingerprint: relay.fingerprint,
-                relay: relay.endpoint,
-                bytes: probe?.bytes ?? 0,
-                latencyMs: probe?.elapsedMs ?? 0,
-                result: 'blocked',
-              );
+          _container?.read(vpnTelemetryProvider.notifier).state = VpnTelemetry(
+            fingerprint: relay.fingerprint,
+            relay: relay.endpoint,
+            bytes: probe?.bytes ?? 0,
+            latencyMs: probe?.elapsedMs ?? 0,
+            result: 'blocked',
+          );
         } catch (_) {}
         await RealityEngine.instance.stop();
         // Android needs a moment to release the previous interface; starting
@@ -3230,6 +3568,7 @@ class VpnController {
     container.read(connectedRelayProvider.notifier).state = null;
     await RealityEngine.instance.stop();
     await SoftEtherVpn.disconnect(reason: 'user');
+    if (Platform.isAndroid) await SoftEtherVpn.releaseLockdown();
     await _vpnService.disconnect();
     await VpnSessionStore.clear();
     _clearData(container);
@@ -3252,6 +3591,7 @@ class VpnController {
     container.read(connectedRelayProvider.notifier).state = null;
     await RealityEngine.instance.stop();
     await SoftEtherVpn.disconnect(reason: 'user');
+    if (Platform.isAndroid) await SoftEtherVpn.releaseLockdown();
     await _vpnService.disconnect();
     await VpnSessionStore.clear();
     _clearData(container);

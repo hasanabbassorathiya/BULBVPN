@@ -131,10 +131,14 @@ class _ServerSheetState extends ConsumerState<ServerSheet> {
   @override
   void initState() {
     super.initState();
-    ref.invalidate(lastUsedDialProvider);
-    // Opening the sheet is a fresh look at the relay list; re-measure if the
-    // last sweep is old enough. Runs post-frame so the catalog has loaded.
-    WidgetsBinding.instance.addPostFrameCallback((_) => _refreshPings());
+    // Reading the provider container in initState throws on Flutter because
+    // the element's inherited dependencies are not ready yet. Run both the
+    // invalidation and the ping refresh after the first frame.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      ref.invalidate(lastUsedDialProvider);
+      _refreshPings();
+    });
   }
 
   @override

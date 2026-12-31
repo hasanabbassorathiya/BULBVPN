@@ -297,19 +297,312 @@ At 50 s after connect the screen showed `Connected`, `You're protected` and
 `DOWN 1.1 Mbps`; before the protocol fix it showed `Checking your traffic…`
 after 45 s and no watchdog tick was logged.
 
-## 8. Open items
+## 8. Physical phone, 15 Dec: SoftEther works end to end
+
+Device: Samsung SM-M127G (`RZ8T103NXNT`), Android 11, debug APK 1.2.1+23,
+Wi-Fi `192.168.0.166` plus LTE `rmnet0`, kill switch ON. Baseline public IP
+`5.239.173.205` (Qom, Iran Telecommunication Company PJS). Phone clock is
+about 30 min behind the host clock; times below are phone time.
+
+### What was broken
+
+1. **Wrong relay first.** The plan put proven RO `217.138.212.62:992` first,
+   but `_anchorFirst` only ranked `network-memory` and `last-good`. A relay
+   saved by `_markRelayConnected` carries source `softether`, so the fastest
+   unproven relay (EE `130.49.155.123:443`) won. EE rejects hashed auth and
+   timed out at the phase cap.
+2. **Working tunnel thrown away.** Native `openTun` gave the tunnel the hub
+   DNS `10.211.254.254`. The RO session came up (`10.211.1.127`, `session up`)
+   but in-app HTTP probes hit their deadline, so the data gate switched away
+   from a working tunnel (`0 KiB in 13028 ms`). The tunnel now uses public DNS
+   `8.8.8.8`, `1.1.1.1` (log `dns public 8.8.8.8, 1.1.1.1`).
+3. **No second chance.** A SoftEther phase that was cut by the timer left the
+   fallback block skipped (`!softEtherFirst`), so after REALITY failed the
+   connect ended with no VPN Gate retry.
+4. **Handshake cut at 14 s.** RO needs 13.9 s from dial to assigned IP on
+   this Wi-Fi, so the 14 s phase cap killed it. `minimumDialWindow` is now 16 s
+   (`decide` shapes 30 s, 16 s, 16 s).
+5. **Stale kill-switch block after a drop.** `SoftEtherVpnService.shutdown()`
+   now computes `effectiveReason` and exempts `user`, `revoked`, `fallback`,
+   `cleanup`, `connect_failed`; `releaseLockdown()` is called when the user
+   disconnects, on resume and before the next dial.
+6. **TLS probe too short.** `_softEtherProbeTimeout` was 1 s and marked distant
+   working relays dead; it is 3 s (probe `7/8 reachable` on the phone).
+
+Files: `lib/modules/core/vpn_controller.dart` (`_anchorFirst` now ranks
+`network-memory`, `last-good`, `softether`, `proven`; fallback runs whenever
+`!pinnedReality && fallback.softEtherDials > 0`; probe 3 s; REALITY keeps 30 s
+for the SoftEther fallback), `lib/modules/core/android_dial_policy.dart`,
+`android/app/src/main/kotlin/app/bulbvpn/com/SoftEtherVpnService.kt`,
+`android/app/src/main/kotlin/app/bulbvpn/com/MainActivity.kt`,
+`lib/modules/core/softether_vpn.dart`.
+
+### Evidence
+
+First connect after install (18:35:43 tap):
+
+```
+SoftEther plan (auto, free): RO:217.138.212.62, JP:219.100.37.105, ...
+O dial 217.138.212.62:992 -> 217.138.212.62 sni=opengw.opengw.net
+dns public 8.8.8.8, 1.1.1.1
+result ok=true detail=10.211.2.82
+[VpnController] CONNECTED via SoftEther 217.138.212.62
+Throughput after connect: 38 KiB in 8021ms (~4 KiB/s) via 217.138.212.62:992
+Connected in 25s via softether
+[VpnController] Data plane verified through 217.138.212.62:992
+```
+
+UI: `SECURE CONNECTION`, `Connected`, `You're protected`, `Location: Japan ·
+Tokyo`, `YOUR IP 186.247.39.66`, `Tokyo, Tokyo, Japan · PacketHub S.A.`
+(ipwho.is), `DOWN 373 Kbps`, `UP 8 Kbps`, tunnel `tun1 10.211.2.82/16`.
+Counters grew from 1.1 MB to 4.4 MB down over 90 s.
+
+Repeat connect after disconnect (`TAP8`): plan now leads with `RO` and
+`JP:219.100.37.105`; log `Dialling proved relays without a probe:
+217.138.212.62:992`; native `Connected in 14435ms (tls=1004 auth=797
+session=0)`; `Throughput after connect: 64 KiB in 4721ms (~13 KiB/s)`;
+`Connected in 23s via softether`; exit `186.247.39.66` (JP/Tokyo); watchdog
+`Data plane verified through 217.138.212.62:992` 20 s later.
+
+Disconnect: `Disconnecting VPN...`, `shutdown reason=user`, `released VPN
+process pin`, no `tun` interface, UI `NOT PROTECTED / Not connected`,
+`YOUR IP 5.239.173.205` (Qom, Iran).
+
+Drop and recovery (airplane-mode ON at 18:43:36, OFF at 18:43:44):
+
+```
+18:43:34 tunnel lost (reason=link_lost assigned=181600588 linked=false online=true)
+18:43:34 shutdown reason=link_lost
+18:43:34 kill switch engaged
+18:43:41 [VpnController] Auto-reconnect 1/10
+18:43:41 kill switch released
+18:43:42 dial 217.138.212.62:992 ...
+18:44:06 SoftEther dial 217.138.212.62 hit the 24s cap; trying the next relay
+18:44:09 dial 219.100.37.105:443 -> 219.100.37.105 sni=public-vpn-139.opengw.net
+18:44:30 result ok=true detail=10.239.138.125
+18:44:30 [VpnController] CONNECTED via SoftEther 219.100.37.105
+18:44:35 Throughput after connect: 64 KiB in 2965ms (~21 KiB/s) via 219.100.37.105
+18:44:35 Connected in 53s via softether
+18:44:57 Data plane verified through 219.100.37.105
+```
+
+The first RO dial started 2 s after airplane mode went off, before Wi-Fi had
+carried traffic, and was cut cleanly at the 24 s cap without scoring the relay;
+the next relay (JP) connected. UI: `Connected / You're protected`, Tokyo. The
+stale kill-switch block did not return after recovery.
+
+### App screens checked on the phone
+
+- Bottom bar: Connect, Servers, Speed, Settings; Settings rows include
+  `BULBVPN account / Account sign-in is not configured in this build / OFF`,
+  `Kill switch`, `Protocol`, `Relay sources`, `Split tunneling`, `About`.
+- Account screen: `Not configured`, `Sign-in is not live in this build`,
+  `The VPN and Premium work without an account. To turn on sign-in, purchase
+  sync and referral codes, add SUPABASE_U…` (cut by the test dump). Back returns
+  to the app; no crash.
+
+### Known limits seen in this run
+
+- Free community RO relay measured ~4–13 KiB/s, JP relay ~21 KiB/s in-app
+  (375–395 Kbps on the gauge). Functional, not competitive speed yet; faster
+  relays need more proven sessions or owned servers.
+- REALITY handshakes succeed on DE/FR relays, but every data probe on this
+  phone returned 0 B, so SoftEther is the working path here.
+- RevenueCat: SDK configures and loads, but `offerings` fails with
+  `ConfigurationError … no Play Store products registered in the RevenueCat
+  dashboard for your offerings`. Products/offerings are missing outside the
+  app.
+- Firebase Remote Config: `[Ads] remote config unavailable … forbidden: API
+  key not authorized`.
+
+## 9. Open items
 
 1. Irancell matrix still needed: record network, engine, relay, bytes, result
-   for each attempt on mobile data and on Wi-Fi.
+   for each attempt on mobile data and on Wi-Fi. This run had Wi-Fi + LTE
+   attached; connecting used default network only.
 2. PING shows `—` for a connected relay until the server list is re-measured.
-3. Dropped-tunnel recovery is fixed and verified on the emulator (section 7).
-   Still to record: the same check on the physical phone and on a real carrier
-   drop.
-4. The gauge has been proven with shell traffic, not with a browser or video
-   player on a real phone.
+3. Supabase sign-in is coded and unit-tested (5 tests) but not live: `.env`
+   has no `SUPABASE_URL` / `SUPABASE_ANON_KEY`, so the phone shows
+   `Not configured`. Add keys via `.env` or `--dart-define` and rebuild.
+4. RevenueCat products/offerings must be created in Play Console and linked in
+   the RevenueCat dashboard before plans or purchases can show.
+5. Firebase Remote Config is forbidden for the current API key; ads and remote
+   config stay off until the Firebase project/key allows it.
+6. Speed on free community relays is low (see above); the gauge has not been
+   tested with a browser or video player on the phone.
 
-## 9. Checks
+## 10. Checks
 
-- `flutter analyze`: 0 errors, 0 warnings (64 info).
-- `flutter test`: 281 tests pass.
+- `flutter analyze`: 0 errors, 0 warnings (65 info).
+- `flutter test` focused suites (contract, dial policy, kill switch, Supabase
+  auth): 57 tests pass. Full-suite run from section 7 was 281 tests pass before
+  these changes and was not re-run.
 - `flutter build apk --debug --target-platform android-arm64`: success.
+- Phone run: connect, repeat connect, disconnect and airplane-mode drop/recovery
+  as recorded in section 8.
+
+## 11. Real-device live cycle (Samsung SM-M127G, Android 11, mobile data)
+
+Date: 2026-12-17. Device serial RZ8T103NXNT. Debug APK (current branch).
+
+- Baseline IP (ipwho.is): `5.239.173.110` — Qom, Qom Province, Iran ·
+  Iran Telecommunication Company PJS.
+- Tap connect → VPN permission accepted → auto plan (SoftEther → REALITY).
+  - SoftEther `219.100.37.105` (JP) and `130.49.155.123` (EE) hit the 16 s
+    dial cap and were skipped.
+  - REALITY `152.53.239.182` and `130.78.23.2` (DE) handshook (~4.5–5.8 s)
+    but the data probe returned 0 B (probe timeout after 4 s).
+  - SoftEther retry `219.100.37.105` (JP) connected in ~14 s.
+- Connected state observed:
+  - Log: `CONNECTED via SoftEther 219.100.37.105`, then
+    `Data plane verified through 219.100.37.105`.
+  - Counters moved: down 1,164,701 B / up 916,346 B.
+  - Exit IP (ipwho.is): `219.100.37.239` — Tokyo, Japan ·
+    SoftEther Telecommunication Research Institute, LLC.
+  - UI screenshot: "Connected", "You're protected", Japan · Tokyo,
+    exit IP, live DOWN/UP rates, VPN key in the status bar.
+  - Total connect time: ~80 s.
+- Disconnect: tap connect control → `Checked state disconnected`, TUN gone,
+  UI back to "Standby".
+  - After-IP refresh (ipwho.is): `5.239.173.110` — Qom, Iran (baseline again).
+
+### Observations from this run
+
+- REALITY again carried 0 B on this phone while SoftEther worked. REALITY is
+  not a working path here yet.
+- The 16 s SoftEther cap is tight on this LTE network: two dials were cut at
+  16 s, and the successful retry finished at ~14 s. Connect took ~80 s total.
+  Faster first connection needs a shorter/luckier first dial or a wider cap.
+- PING still shows `—` after connect until the list is re-measured.
+
+## 12. End-to-end connect, UI and recovery pass (Samsung SM-M127G, mobile data)
+
+Date: 2026-12-17, second pass. Device serial RZ8T103NXNT. Debug APK from the
+current branch. Carrier: MTN Irancell LTE (`mtnirancell`), Wi-Fi off.
+
+### Blockers found on the device and fixed
+
+1. **SoftEther dial cap cut the working relay.** The 16 s Dart cap and the
+   16 s native `connectWithDeadline` cut `219.100.37.105` (JP) twice at 16.0 s
+   while the handshake was still running; the earlier successful run needed
+   ~21 s. The cap is now 24 s (`minimumDialWindow`), the native deadline 26 s,
+   the auth-retry fast-reject window 24 s, the fresh phase 52 s for two dials
+   (28 s after one failure, 26 s after two), and the Android press budget
+   120 s. Files: `lib/modules/core/android_dial_policy.dart`,
+   `android/app/src/main/kotlin/app/bulbvpn/com/SoftEtherVpnService.kt`,
+   `lib/modules/core/vpn_controller.dart`.
+2. **Pinned SoftEther dialled nothing after three failures.** The controller
+   fed the network streak into the policy even when the user pinned SoftEther,
+   so the policy returned 0 dials and REALITY was disallowed as well. A pinned
+   SoftEther now passes streak 0 to the policy and gets its full window.
+3. **Native teardown wedged the app in Verifying.** At 16:13:12 a SoftEther
+   tunnel forwarded 0 B; the zero-byte branch called `SoftEtherVpn.disconnect`,
+   native `shutdown` hung in `nativeStop` on the dead carrier path, the Dart
+   await never returned, and the app stayed in "Verifying" with the TUN
+   installed for 2+ minutes (all phone traffic, including `ping 8.8.8.8`,
+   was blocked until force-stop). `shutdown` now detaches the handle under
+   `sessionLock` and tears the native client down on a worker with a 4 s
+   bounded join (`teardownNative`); the background thread finishes cleanup if
+   the wait expires. `SoftEtherVpn.disconnect` also has an 8 s timeout.
+4. **Stale handshake result completed the next dial.** The service's single
+   `onDone` callback was shared by every attempt. At 16:21:45 an old timed-out
+   handshake delivered `connect code -100` to the next relay's dial, and the
+   relay after that got `busy`. Each connect worker now carries an attempt id
+   (`connectAttempt` + `workerAttempt`); `finish` ignores results from a stale
+   attempt, and MainActivity checks `pendingToken` before completing a result.
+   `busy` is no longer scored as a relay/engine failure: the controller waits
+   up to 6 s for the native client to go idle (`_waitForNativeIdle`).
+5. **Failed-state banner was covered by the server card.** The absolute
+   `Positioned` banner and Try again button overlapped the ServerSelector. They
+   now sit in the bottom stack above the server card (the VPN Gate row is
+   hidden in the failed state to keep room), and the failure path is covered
+   by a widget test that checks the banner ends above the selector.
+6. **IP card shrank for a short exit line.** The card sized to its content, so
+   "79.182.55.37 / NL" became a narrow pill mid-column. The card is now
+   `width: double.infinity`; a widget test pins it.
+
+### Real-device results
+
+- **Baseline (ipwho.is):** `5.117.43.105` / later `5.117.19.142` — Tehran,
+  Iran · Iran Cell Service and Communication Company.
+- **REALITY (Automatic), proven end to end:**
+  - 16:38:47 tap → 16:38:53 native `CONNECTED DE/91.238.123.35 in 3288ms` →
+    16:39:02 `CONNECTED via REALITY 91.238.123.35 (hello hellochrome_120,
+    133990B in 6619ms, rtt 827ms, exit 79.182.55.37 NL)`.
+  - `[ExitIp] resolved 79.182.55.37 (NL)` from ipwho.is; the home screen
+    switched to "Connected / You're protected", location "Netherlands ·
+    Kerkrade", IP card "79.182.55.37 — Kerkrade, Provincie Limburg,
+    Netherlands · ASTRA NETWORKS LTD", live DOWN/UP (502 Kbps / 9 Kbps at
+    4 s; counters moving past 360 KB).
+  - Disconnect: `ConnectionStatus.disconnected`, baseline IP restored, ping
+    to 8.8.8.8 works again.
+  - Same result at 16:30:05 (`134777B in 2730ms`, exit NL) and 16:33:20
+    (`134503B in 5075ms`, exit NL).
+- **VPN Gate / SoftEther:**
+  - Handshake and DHCP succeed on `217.138.212.62` (RO) in ~14–16 s. It
+    reached Connected at 16:09:10 with `12366B in 4019ms` (~3 KiB/s; UI
+    DOWN 219 Kbps / UP 9 Kbps, location Romania), then the tunnel dropped
+    ~35 s later.
+  - Later attempts on the same relay completed the handshake but forwarded
+    0 B (`[VpnController] Tunnel 217.138.212.62 forwarded no data; not
+    claiming it works`); the app refused to claim Connected, forgot the relay,
+    rotated and finally showed the Blocked error. `219.100.37.179` timed out
+    at 24 s, `130.49.155.123` rejected auth (`-5`), and `219.100.37.105`,
+    `.187`, `.178` and `112.72.196.6` were unreachable in the TLS probe.
+  - **Not confirmed this pass:** a VPN Gate session that stays up long enough
+    for ipwho.is to resolve the exit IP. The carrier path to the free VPN Gate
+    relays is intermittent right now; the relay that forwards data changes
+    minute to minute.
+- **Failure recovery:** after the SoftEther-only phase failed at 16:35:51 the
+  state went to `ConnectionStatus.error` (Blocked, clear error text), the
+  bounded auto-reconnect ran, and a manual retry after restoring the network
+  and the community relay switch connected via REALITY at 16:39:02. No
+  wedge: the stuck-in-Verifying case was reproduced, fixed and re-verified
+  with several clean disconnect/rotate cycles.
+- **UI states observed on device:** Connecting (SoftEther/REALITY dial witness,
+  breathing ring, horizon sweep), Verifying (first bytes), Connected (location
+  card, exit IP card, live stats), Disconnecting/Standby, Blocked (error).
+  No overflow or Flutter error on any of them. The VPN Gate row and location
+  card show `NOT PRIVATE` on community relays.
+
+### Checks
+
+- `fvm flutter analyze`: no issues.
+- `fvm flutter test test/android_dial_policy_test.dart
+  test/docs_vpn_issues_contract_test.dart test/home_screen_test.dart
+  test/vpngate_sheet_test.dart test/vpngate_sheet_content_test.dart`:
+  70 tests pass (including new tests for the dial cap, native deadline,
+  teardown bound, stale result guard, failed-state layout and IP card width).
+- `fvm flutter build apk --debug`: success; installed on RZ8T103NXNT.
+
+### Open
+
+- VPN Gate exit IP via ipwho.is not confirmed while the carrier path is
+  unstable; the next pass should retry when a relay forwards data, or add
+  another community VPN Gate source.
+- Connect time is ~15 s (REALITY) and ~16–21 s (SoftEther); under 10 s still
+  needs the native/first-dial work from the earlier task.
+- PING still shows `—` after connect until the relay list is re-measured.
+
+## 13. Connect-time claim no longer trusts TUN down bytes (17 Dec)
+
+### Change
+
+`_verifyTunnelThroughput` previously treated a rise in the native SoftEther
+TUN down counter as proof that the tunnel forwarded data, even when every
+HTTP probe through it returned 0 bytes. That counter can rise on
+broadcast/junk traffic, so a dead relay could be promoted to Connected.
+
+The TUN counter proof is removed from the connect-time claim: a session is
+now promoted to Connected only when an HTTP answer crosses the tunnel (bulk
+download or a small lookup body). The counter proof stays in the data-plane
+watchdog as a tolerance for an already-connected session, so a slow relay
+that stops answering HTTP probes but keeps carrying bytes is not dropped.
+
+Files: `lib/modules/core/vpn_controller.dart`
+(`_verifyTunnelThroughput`), `test/android_dial_policy_test.dart`.
+
+### Checks
+
+- `fvm flutter analyze`: no issues.
+- `fvm flutter test test/android_dial_policy_test.dart`: 24 tests pass.

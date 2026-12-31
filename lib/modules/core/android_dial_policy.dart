@@ -7,13 +7,15 @@
 /// policy shrinks that phase as the network keeps failing it.
 ///
 /// Rules:
-/// * a network with no history gives SoftEther one honest chance (30 s);
-/// * every recorded failure shortens the next phase (16 s, then 14 s);
-/// * no phase or dial window is shorter than [minimumDialWindow]: a handshake
-///   needs about 12 s before the native session has an address, so a cap under
-///   that can only ever cut a dial that was still working;
+/// * a network with no history gives SoftEther two dials in a 52 s phase;
+/// * every recorded failure shortens the next phase (28 s, then 26 s);
+/// * no dial window is shorter than [minimumDialWindow] (24 s): the 17 Dec
+///   phone test measured 14-21 s from dial start to an assigned address, and
+///   a 16 s cap cut dials that were still connecting;
 /// * after three failures SoftEther no longer leads, and REALITY goes first
 ///   unless REALITY is also failing;
+/// * after three REALITY failures on this network REALITY is skipped for the
+///   press, so the budget goes to the engine that still has a chance;
 /// * one REALITY dial (handshake plus data gate) is always reserved, so the
 ///   phase can never eat the budget the fallback needs;
 /// * an imported REALITY profile is never dialled as SoftEther.
@@ -23,6 +25,7 @@ class AndroidDialPolicy {
     required this.softEtherDials,
     required this.softEtherPhase,
     required this.softEtherDialTimeout,
+    required this.realityAllowed,
   });
 
   /// Whether the SoftEther phase runs before REALITY.
@@ -37,16 +40,20 @@ class AndroidDialPolicy {
   /// Ceiling for one dial, so a stalled handshake cannot outlive the phase.
   final Duration softEtherDialTimeout;
 
+  /// Whether REALITY should be dialled at all on this press.
+  final bool realityAllowed;
+
   /// `RealityEngine.connectTimeout + tunnelProbeTimeout`; one REALITY dial
   /// cannot finish with less time than this.
   static const Duration minimumRealityWindow = Duration(seconds: 22);
 
   /// Shortest window worth giving one SoftEther dial.
   ///
-  /// The docs measure about 12 s from handshake start to an assigned IP
-  /// (`softether_get_assigned_ip`), so a shorter cap cuts a dial that was
-  /// still progressing. 14 s keeps that handshake plus a small margin.
-  static const Duration minimumDialWindow = Duration(seconds: 14);
+  /// The docs measure about 12 s from handshake start to an assigned IP, and
+  /// the 17 Dec phone test measured 14-21 s from dial start to CONNECTED on
+  /// Iranian LTE. A 16 s cap cut two dials that were still connecting, so the
+  /// window is 24 s: the measured worst case plus a small margin.
+  static const Duration minimumDialWindow = Duration(seconds: 24);
 
   /// Decides the phase that runs before REALITY.
   static AndroidDialPolicy decide({
@@ -61,6 +68,7 @@ class AndroidDialPolicy {
         softEtherDials: 0,
         softEtherPhase: Duration.zero,
         softEtherDialTimeout: Duration.zero,
+        realityAllowed: true,
       );
     }
     final shape = _shapeFor(softEtherStreak);
@@ -77,6 +85,11 @@ class AndroidDialPolicy {
       softEtherDialTimeout: canRun
           ? _shorter(shape.dialTimeout, bounded)
           : Duration.zero,
+      // A REALITY session that handshook but carried 0 B three times on this
+      // network is not worth another 25 s of the press. The streak is keyed
+      // by network and expires after 20 minutes, so a new network or a later
+      // press can try again.
+      realityAllowed: realityStreak < 3,
     );
   }
 
@@ -95,6 +108,7 @@ class AndroidDialPolicy {
         softEtherDials: 0,
         softEtherPhase: Duration.zero,
         softEtherDialTimeout: Duration.zero,
+        realityAllowed: true,
       );
     }
     final shape = _shapeFor(softEtherStreak);
@@ -111,6 +125,7 @@ class AndroidDialPolicy {
       softEtherDialTimeout: canRun
           ? _shorter(shape.dialTimeout, bounded)
           : Duration.zero,
+      realityAllowed: true,
     );
   }
 
@@ -120,27 +135,20 @@ class AndroidDialPolicy {
     if (streak <= 0) {
       return (
         dials: 2,
-        phase: const Duration(seconds: 30),
-        dialTimeout: const Duration(seconds: 24),
+        phase: const Duration(seconds: 52),
+        dialTimeout: minimumDialWindow,
       );
     }
     if (streak == 1) {
       return (
         dials: 1,
-        phase: const Duration(seconds: 16),
-        dialTimeout: const Duration(seconds: 16),
-      );
-    }
-    if (streak == 2) {
-      return (
-        dials: 1,
-        phase: minimumDialWindow,
+        phase: const Duration(seconds: 28),
         dialTimeout: minimumDialWindow,
       );
     }
     return (
       dials: 1,
-      phase: minimumDialWindow,
+      phase: const Duration(seconds: 26),
       dialTimeout: minimumDialWindow,
     );
   }

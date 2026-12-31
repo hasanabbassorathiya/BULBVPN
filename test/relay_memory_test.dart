@@ -298,6 +298,25 @@ void main() {
     expect(ordered.first.dial, proven.dial);
   });
 
+  test('a proven relay that just failed once sinks below a fresh relay', () async {
+    const proven = RelayTarget(dial: '203.0.113.34', sni: 'a.opengw.net');
+    const fresh = RelayTarget(dial: '203.0.113.35', sni: 'b.opengw.net');
+
+    await RelayMemory.recordSessionProof(proven, engine: 'softether');
+    await RelayMemory.recordDialFailure(proven.dial, network: wifi);
+
+    final ordered = await RelayMemory.orderByHistory(
+      [proven, fresh],
+      network: wifi,
+      proven: {proven.dial},
+    );
+    expect(
+      ordered.first.dial,
+      fresh.dial,
+      reason: 'recovery must not dial the relay that just died before a fresh one',
+    );
+  });
+
   test('a proven relay that starts failing still sinks', () async {
     const proven = RelayTarget(dial: '203.0.113.32', sni: 'a.opengw.net');
     const fresh = RelayTarget(dial: '203.0.113.33', sni: 'b.opengw.net');

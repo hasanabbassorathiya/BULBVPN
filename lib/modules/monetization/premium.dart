@@ -8,6 +8,7 @@ import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:purchases_flutter/purchases_flutter.dart';
+import 'package:bulbvpn/modules/auth/auth_provider.dart';
 import 'package:bulbvpn/shared/services/firebase_analytics_service.dart';
 
 /// Entitlement identifier configured in the RevenueCat dashboard.
@@ -20,10 +21,14 @@ class PremiumState {
   final Offerings? offerings;
   final String? message;
 
+  /// Product identifier to RevenueCat intro-eligibility answer.
+  final Map<String, IntroEligibilityStatus> trialEligibility;
+
   const PremiumState({
     this.status = PremiumStatus.unknown,
     this.offerings,
     this.message,
+    this.trialEligibility = const {},
   });
 
   bool get isActive => status == PremiumStatus.active;
@@ -43,11 +48,13 @@ class PremiumState {
     PremiumStatus? status,
     Offerings? offerings,
     String? message,
+    Map<String, IntroEligibilityStatus>? trialEligibility,
   }) {
     return PremiumState(
       status: status ?? this.status,
       offerings: offerings ?? this.offerings,
       message: message,
+      trialEligibility: trialEligibility ?? this.trialEligibility,
     );
   }
 }
@@ -88,11 +95,13 @@ class PremiumNotifier extends StateNotifier<PremiumState> {
   PremiumNotifier() : super(const PremiumState());
 
   final FirebaseAnalyticsService _analytics = FirebaseAnalyticsService();
-  bool _started = false;
+  Future<void>? _startFuture;
+  String? _identifiedUserId;
 
-  Future<void> start() async {
-    if (_started) return;
-    _started = true;
+  /// Idempotent: repeated calls share the first start.
+  Future<void> start() => _startFuture ??= _start();
+
+  Future<void> _start() async {
     final key = revenueCatKey;
     if (key.isEmpty) {
       state = state.copyWith(status: PremiumStatus.unconfigured);
@@ -142,8 +151,72 @@ class PremiumNotifier extends StateNotifier<PremiumState> {
     try {
       final offerings = await Purchases.getOfferings();
       state = state.copyWith(offerings: offerings);
+      await loadTrialEligibility();
     } catch (error) {
       debugPrint('[Premium] offerings failed: $error');
+    }
+  }
+
+  /// Links the RevenueCat app user ID to the signed-in account.
+  ///
+  /// Passing null (signed out) logs RevenueCat back out to an anonymous ID.
+  Future<void> identify(String? appUserId, {String? email}) async {
+    await start();
+    if (revenueCatKey.isEmpty) return;
+    final id = (appUserId ?? '').trim();
+    try {
+      if (id.isEmpty) {
+        if (_identifiedUserId != null) {
+          final info = await Purchases.logOut();
+          _identifiedUserId = null;
+          _apply(info);
+          await loadOfferings();
+        }
+        return;
+      }
+      if (_identifiedUserId != id) {
+        final result = await Purchases.logIn(id);
+        _identifiedUserId = id;
+        _apply(result.customerInfo);
+        // Purchases made elsewhere, or before sign-in, follow the account.
+        try {
+          await Purchases.syncPurchasesForResult();
+        } catch (_) {}
+        await refresh();
+        await loadOfferings();
+      }
+      final mail = (email ?? '').trim();
+      if (mail.isNotEmpty) {
+        try {
+          await Purchases.setEmail(mail);
+        } catch (_) {}
+      }
+    } catch (error) {
+      debugPrint('[Premium] identify failed: $error');
+    }
+  }
+
+  /// Asks RevenueCat whether this store account is eligible for an intro price
+  /// or free trial. Android may answer "unknown" for some products; the
+  /// paywall only prints a trial note when the answer is known.
+  Future<void> loadTrialEligibility() async {
+    if (!state.isConfigured) return;
+    final ids = [
+      for (final p
+          in state.offerings?.current?.availablePackages ?? const <Package>[])
+        p.storeProduct.identifier,
+    ];
+    if (ids.isEmpty) return;
+    try {
+      final map = await Purchases.checkTrialOrIntroductoryPriceEligibility(ids);
+      if (!mounted) return;
+      state = state.copyWith(
+        trialEligibility: {
+          for (final entry in map.entries) entry.key: entry.value.status,
+        },
+      );
+    } catch (error) {
+      debugPrint('[Premium] trial eligibility failed: $error');
     }
   }
 
@@ -224,6 +297,19 @@ final premiumProvider = StateNotifierProvider<PremiumNotifier, PremiumState>((
 ) {
   final notifier = PremiumNotifier();
   unawaited(notifier.start());
+  ref.listen<AuthState>(authProvider, (previous, next) {
+    if (previous?.userId == next.userId &&
+        previous?.user?.email == next.user?.email) {
+      return;
+    }
+    unawaited(notifier.identify(next.userId, email: next.user?.email));
+  });
+  unawaited(
+    notifier.start().then((_) {
+      final auth = ref.read(authProvider);
+      return notifier.identify(auth.userId, email: auth.user?.email);
+    }),
+  );
   return notifier;
 });
 

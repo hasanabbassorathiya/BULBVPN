@@ -12,6 +12,44 @@ const List<int> softEtherAlternatePorts = <int>[992, 1194];
 /// blocked on 443 and still answer on 992, so the probe cache keys both.
 String relayReachabilityKey(String dial, int port) => '$dial:$port';
 
+/// Drops relays that this press already dialled.
+///
+/// A fallback phase must spend its dial on a fresh relay instead of the one
+/// that failed, or was cut by the dial cap, in the first phase.
+List<RelayTarget> untriedTargets(
+  List<RelayTarget> targets,
+  Set<String> triedKeys,
+) {
+  if (triedKeys.isEmpty) return targets;
+  return [
+    for (final target in targets)
+      if (!triedKeys.contains(relayReachabilityKey(target.dial, target.port)))
+        target,
+  ];
+}
+
+/// Adds TLS-sweep survivors that are not in [plan] to the end of the plan.
+///
+/// The sweep runs over the whole catalog when the shortlist is dead. A relay
+/// that answered the TLS probe must stay reachable for the fallback phase:
+/// rebuilding the plan from the shortlist alone meant sweep survivors like
+/// HR 150.40.105.25 and KR 222.118.238.58 were logged alive and never dialled.
+List<RelayTarget> withSweepSurvivors(
+  List<RelayTarget> plan,
+  Iterable<RelayTarget> survivors,
+) {
+  final seen = {
+    for (final target in plan) relayReachabilityKey(target.dial, target.port),
+  };
+  return [
+    ...plan,
+    for (final survivor in survivors)
+      if (survivor.dial.isNotEmpty &&
+          seen.add(relayReachabilityKey(survivor.dial, survivor.port)))
+        survivor,
+  ];
+}
+
 /// Re-dials the leading relays on [ports], at most [perPort] of each.
 ///
 /// Only called once the whole shortlist failed on its primary port: probing

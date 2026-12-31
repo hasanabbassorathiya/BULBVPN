@@ -30,23 +30,36 @@ class ExitIpInfo {
 class ExitIpNotifier extends StateNotifier<ExitIpInfo?> {
   ExitIpNotifier(this._ref) : super(null) {
     _ref.listen(connectionStateProvider, (previous, next) {
-      final wasUp = previous?.status == ConnectionStatus.connected;
-      final isUp = next.status == ConnectionStatus.connected;
-      if (isUp && !wasUp) {
-        refresh();
-      } else if (!isUp) {
-        _generation++;
-        state = null;
-        // A connect in progress means the device is about to lose its own
-        // address; remember it now so the exit lookup can tell "still the
-        // device" from "now the tunnel".
-        if (next.status != ConnectionStatus.disconnected) {
-          unawaited(_captureBaseline());
+      final status = next.status;
+      final live =
+          status == ConnectionStatus.connected ||
+          status == ConnectionStatus.analyzing;
+      if (live) {
+        // Start as soon as the handshake is up (`analyzing`): the proof
+        // probes and the exit lookup both cross the fresh tunnel, so racing
+        // them lets the exit IP appear with the Connected claim instead of
+        // seconds after it. One lookup per tunnel; the retry loop inside
+        // refresh() already handles routing that is not ready yet.
+        if (!_lookupStarted) {
+          _lookupStarted = true;
+          refresh();
         }
+        return;
+      }
+      _lookupStarted = false;
+      _generation++;
+      state = null;
+      // A connect in progress means the device is about to lose its own
+      // address; remember it now so the exit lookup can tell "still the
+      // device" from "now the tunnel".
+      if (status != ConnectionStatus.disconnected) {
+        unawaited(_captureBaseline());
       }
     });
-    if (_ref.read(connectionStateProvider).status ==
-        ConnectionStatus.connected) {
+    final status = _ref.read(connectionStateProvider).status;
+    if (status == ConnectionStatus.connected ||
+        status == ConnectionStatus.analyzing) {
+      _lookupStarted = true;
       refresh();
     } else {
       unawaited(_captureBaseline());
@@ -64,6 +77,7 @@ class ExitIpNotifier extends StateNotifier<ExitIpInfo?> {
 
   final Ref _ref;
   int _generation = 0;
+  bool _lookupStarted = false;
   String? _baselineIp;
 
   Future<void> refresh() async {
@@ -104,8 +118,12 @@ class ExitIpNotifier extends StateNotifier<ExitIpInfo?> {
   /// Records the device's public address while the tunnel is down, so the
   /// post-connect lookup can reject an answer that is still the device.
   Future<void> _captureBaseline() async {
-    if (_ref.read(connectionStateProvider).status ==
-        ConnectionStatus.connected) {
+    final status = _ref.read(connectionStateProvider).status;
+    // While `analyzing` the TUN is already up, so a lookup here answers with
+    // the relay's exit address — not the device's. Recording that as the
+    // baseline made the real exit address look like "still the device".
+    if (status == ConnectionStatus.connected ||
+        status == ConnectionStatus.analyzing) {
       return;
     }
     for (final url in _urls) {
@@ -114,8 +132,9 @@ class ExitIpNotifier extends StateNotifier<ExitIpInfo?> {
       // A post-connect answer is the tunnel itself, not the device, so it
       // must never become the baseline (that made every real answer look
       // like "still the device" and the row never converged).
-      if (_ref.read(connectionStateProvider).status ==
-          ConnectionStatus.connected) {
+      final now = _ref.read(connectionStateProvider).status;
+      if (now == ConnectionStatus.connected ||
+          now == ConnectionStatus.analyzing) {
         return;
       }
       if (info != null && info.ip.isNotEmpty) {
@@ -134,17 +153,32 @@ class ExitIpNotifier extends StateNotifier<ExitIpInfo?> {
   /// where the UI says it does.
   Future<ExitIpInfo?> _attempt(int gen) async {
     if (gen != _generation) return null;
-    final results = await Future.wait([
-      for (final url in _urls) _read(url, gen),
-    ]);
+    // First tunnel-IP answer wins at once. Waiting for all hosts made a fast
+    // answer sit behind every 4 s timeout. A device (pre-tunnel) answer does
+    // not decide, because another host may already see the tunnel egress.
+    final done = Completer<ExitIpInfo?>();
+    var pending = _urls.length;
+    ExitIpInfo? fallback;
+    for (final url in _urls) {
+      _read(url, gen).then(
+        (info) {
+          if (info != null && _isTunnelIp(info.ip)) {
+            if (!done.isCompleted) done.complete(info);
+          } else {
+            fallback ??= info;
+          }
+          pending--;
+          if (pending == 0 && !done.isCompleted) done.complete(fallback);
+        },
+        onError: (_) {
+          pending--;
+          if (pending == 0 && !done.isCompleted) done.complete(fallback);
+        },
+      );
+    }
+    final result = await done.future;
     if (gen != _generation) return null;
-    for (final info in results) {
-      if (info != null && _isTunnelIp(info.ip)) return info;
-    }
-    for (final info in results) {
-      if (info != null) return info;
-    }
-    return null;
+    return result;
   }
 
   Future<ExitIpInfo?> _read(String url, int gen) async {

@@ -57,17 +57,29 @@ class DataPlaneProbe {
     return done.future;
   }
 
-  /// Tries [urls] in order and succeeds when one carries a byte.
+  /// Succeeds when any of [urls] carries a byte inside [deadline].
   ///
-  /// Sequential on purpose: the first endpoint is an IP literal that needs no
-  /// DNS and succeeds on almost every working tunnel, so a healthy session
-  /// pays one handshake. The next endpoint is only contacted when the first
-  /// failed, which keeps a blocked provider from causing a false drop while
-  /// still catching a genuinely dead data plane.
+  /// The endpoints run together so a slow or filtered host cannot spend the
+  /// whole budget before the next one is tried. Sequential probing doubled
+  /// the worst case (two full deadlines) and still missed a tunnel that was
+  /// carrying megabytes at that moment, because one cold TLS handshake over a
+  /// free relay takes longer than the old per-host window.
   static Future<bool> fallback(List<String> urls, Duration deadline) async {
+    if (urls.isEmpty) return false;
+    final done = Completer<bool>();
+    var pending = urls.length;
     for (final url in urls) {
-      if (await once(url, deadline)) return true;
+      unawaited(() async {
+        final ok = await once(url, deadline);
+        if (done.isCompleted) return;
+        if (ok) {
+          done.complete(true);
+        } else {
+          pending--;
+          if (pending == 0) done.complete(false);
+        }
+      }());
     }
-    return false;
+    return done.future;
   }
 }

@@ -1,7 +1,5 @@
 import Foundation
-#if canImport(flutter_vless_privacy)
-import flutter_vless_privacy
-#endif
+import flutter_vless
 import NetworkExtension
 import Darwin
 

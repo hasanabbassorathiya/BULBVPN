@@ -1,9 +1,5 @@
 import Foundation
 import flutter_vless
-#if canImport(flutter_vless_privacy)
-import flutter_vless_privacy
-#endif
-
 /// Migration only unlinks known library files; old contents are never read.
 public enum TunnelHEVLogPolicy {
     public static let filename = "hev-socks5-tunnel-error-v2.log"

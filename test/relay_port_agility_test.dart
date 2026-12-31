@@ -61,4 +61,53 @@ void main() {
     expect(softEtherAlternatePorts, isNot(contains(443)));
     expect(softEtherAlternatePorts, containsAll(<int>[992, 1194]));
   });
+
+  test('untriedTargets drops dials already spent in this press', () {
+    final left = untriedTargets(relays, {
+      relayReachabilityKey('203.0.113.7', 443),
+    });
+    expect(left.map((t) => t.dial), ['203.0.113.8', '203.0.113.9']);
+
+    // The same address on another listener is a different dial and stays.
+    final alternate = untriedTargets(relays, {
+      relayReachabilityKey('203.0.113.7', 992),
+    });
+    expect(alternate.map((t) => t.dial), ['203.0.113.7', '203.0.113.8', '203.0.113.9']);
+
+    expect(untriedTargets(relays, const {}), relays);
+  });
+
+  test('withSweepSurvivors appends live sweep relays after the plan', () {
+    final plan = relays.take(2).toList();
+    final survivor = const RelayTarget(
+      dial: '198.51.100.20',
+      sni: 'hr.opengw.net',
+      countryCode: 'HR',
+      source: 'sweep',
+    );
+    final full = withSweepSurvivors(plan, [
+      survivor,
+      // A duplicate of a plan entry must not be added twice.
+      relays.first,
+      // A duplicate survivor must not be added twice.
+      survivor,
+      const RelayTarget(
+        dial: '198.51.100.30',
+        sni: 'kr.opengw.net',
+        countryCode: 'KR',
+        source: 'sweep',
+      ),
+    ]);
+    expect(
+      full.map((t) => t.dial),
+      ['203.0.113.7', '203.0.113.8', '198.51.100.20', '198.51.100.30'],
+    );
+    expect(full.first.source, isNot('sweep'), reason: 'plan order is kept');
+    expect(full.last.source, 'sweep');
+    expect(
+      withSweepSurvivors(plan, const [RelayTarget(dial: '', sni: '')]).length,
+      2,
+      reason: 'an empty survivor cannot be dialled',
+    );
+  });
 }

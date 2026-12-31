@@ -1,4 +1,6 @@
 import com.android.build.gradle.LibraryExtension
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
 allprojects {
     repositories {
@@ -36,6 +38,20 @@ subprojects {
             if ((compileSdk ?: 0) < 36) {
                 compileSdk = 36
             }
+            // Align JVM target across all library plugins so Kotlin tasks
+            // compiled at 17 don't mismatch Java compile tasks pinned to 11/1.8.
+            compileOptions {
+                sourceCompatibility = JavaVersion.VERSION_17
+                targetCompatibility = JavaVersion.VERSION_17
+            }
         }
+        tasks.withType<KotlinCompile>().configureEach {
+            compilerOptions {
+                jvmTarget.set(JvmTarget.JVM_17)
+            }
+        }
+    }
+    tasks.matching { it.name == "extractDebugAnnotations" }.configureEach {
+        enabled = true
     }
 }

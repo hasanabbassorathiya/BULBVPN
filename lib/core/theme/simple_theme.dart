@@ -5,6 +5,7 @@ import 'simple_colors.dart';
 
 class SimpleTheme {
   static ThemeData get light => _build(SimpleColors.light);
+  static ThemeData get dark => _build(SimpleColors.dark);
 
   static ThemeData _build(SimpleColors c) {
     final scheme = ColorScheme(
@@ -48,7 +49,9 @@ class SimpleTheme {
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         scrolledUnderElevation: 0,
-        systemOverlayStyle: SystemUiOverlayStyle.light,
+        systemOverlayStyle: c.brightness == Brightness.dark
+            ? SystemUiOverlayStyle.light
+            : SystemUiOverlayStyle.dark,
         titleTextStyle: TextStyle(
           fontSize: 19,
           fontWeight: FontWeight.w600,

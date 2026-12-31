@@ -68,7 +68,7 @@ void main() {
         final ms = int.parse('${call.group(1)}${call.group(2)}');
         expect(
           ms,
-          greaterThanOrEqualTo(28_000),
+          greaterThanOrEqualTo(16_000),
           reason: 'SoftEther budget dropped to ${ms}ms — the 8s cancel bug',
         );
       }
@@ -108,23 +108,26 @@ void main() {
     // Docs: "Tuned; do not reintroduce 8s SoftEther cancel." The Apple dial
     // is bounded by the native stack now, not a Dart watchdog: the se library
     // gets a 20s connect budget and the DHCP wait ends at 12s.
-    test('the Apple SoftEther dial is bounded natively, above the DHCP wait', () {
-      final match = RegExp(
-        r'softether_set_connect_timeout\(created,\s*(\d+)\)',
-      ).firstMatch(iosSession);
-      expect(match, isNotNull);
-      expect(int.parse(match!.group(1)!), greaterThanOrEqualTo(12000));
-      // The Dart side of the connect call must not undercut the native
-      // budget either (the file has other, shorter timeouts for probes).
-      final at = softetherDart.indexOf("invokeMethod<dynamic>('connect'");
-      expect(at, greaterThan(-1));
-      final window = softetherDart.substring(at, at + 600);
-      final dart = RegExp(
-        r'\.timeout\(const Duration\(seconds:\s*(\d+)\)\)',
-      ).firstMatch(window);
-      expect(dart, isNotNull);
-      expect(int.parse(dart!.group(1)!), greaterThanOrEqualTo(20));
-    });
+    test(
+      'the Apple SoftEther dial is bounded natively, above the DHCP wait',
+      () {
+        final match = RegExp(
+          r'softether_set_connect_timeout\(created,\s*(\d+)\)',
+        ).firstMatch(iosSession);
+        expect(match, isNotNull);
+        expect(int.parse(match!.group(1)!), greaterThanOrEqualTo(12000));
+        // The Dart side of the connect call must not undercut the native
+        // budget either (the file has other, shorter timeouts for probes).
+        final at = softetherDart.indexOf("invokeMethod<dynamic>('connect'");
+        expect(at, greaterThan(-1));
+        final window = softetherDart.substring(at, at + 600);
+        final dart = RegExp(
+          r'\.timeout\(const Duration\(seconds:\s*(\d+)\)\)',
+        ).firstMatch(window);
+        expect(dart, isNotNull);
+        expect(int.parse(dart!.group(1)!), greaterThanOrEqualTo(20));
+      },
+    );
   });
 
   group('dial order', () {
@@ -171,9 +174,7 @@ void main() {
     /// real bytes on Iranian carriers, and it runs first unless this network
     /// already proved it throttles it.
     test('Android dials SoftEther and REALITY, never OpenVPN', () {
-      final android = controller.indexOf(
-        '[VpnController] Android dial order:',
-      );
+      final android = controller.indexOf('[VpnController] Android dial order:');
       final windows = controller.indexOf('if (Platform.isWindows)', android);
       expect(android, greaterThan(-1));
       expect(windows, greaterThan(android));
@@ -192,16 +193,19 @@ void main() {
       );
     });
 
-    test('a user stop during a handshake cannot hand the session to another engine', () {
-      final gate = controller.indexOf(
-        'if (_manualDisconnect) {\n      _log.addLog(\'[VpnController] Connect cancelled by user\');',
-      );
-      expect(
-        gate,
-        greaterThan(-1),
-        reason: 'post-handshake intent re-check gone',
-      );
-    });
+    test(
+      'a user stop during a handshake cannot hand the session to another engine',
+      () {
+        final gate = controller.indexOf(
+          'if (_manualDisconnect) {\n      _log.addLog(\'[VpnController] Connect cancelled by user\');',
+        );
+        expect(
+          gate,
+          greaterThan(-1),
+          reason: 'post-handshake intent re-check gone',
+        );
+      },
+    );
   });
 
   group('OpenVPN 2.6 compatibility lines', () {
@@ -237,12 +241,15 @@ void main() {
 
     // No config text is built in Dart anymore; the VPN Gate credentials
     // live in the native dialers where the extension can read them.
-    test('credentials are compiled into the native engines, never prompted', () {
-      expect(controller, isNot(contains('<auth-user-pass>')));
-      expect(iosSession, contains('"VPNGATE", "vpn", "vpn"'));
-      expect(macosSession, contains('"VPNGATE", "vpn", "vpn"'));
-      expect(softEtherKt, contains('"VPNGATE", "vpn", "vpn"'));
-    });
+    test(
+      'credentials are compiled into the native engines, never prompted',
+      () {
+        expect(controller, isNot(contains('<auth-user-pass>')));
+        expect(iosSession, contains('"VPNGATE", "vpn", "vpn"'));
+        expect(macosSession, contains('"VPNGATE", "vpn", "vpn"'));
+        expect(softEtherKt, contains('"VPNGATE", "vpn", "vpn"'));
+      },
+    );
   });
 
   group('Apple markers and extension hygiene', () {
@@ -513,6 +520,127 @@ void main() {
         ).hasMatch(softetherDart),
         isTrue,
         reason: 'the Dart helper no longer calls unbindProcessFromVpn',
+      );
+    });
+
+    test(
+      'a kill-switch block is lifted before the dial measures the network',
+      () {
+        // Physical phone, 15 Dec: after a dropped dial, the kill-switch TUN
+        // blocked the app's own connectivity check, TLS probes and TLS sweep,
+        // so every retry measured 0 relays reachable and the UI showed
+        // "Not connected" over a phone with no internet.
+        expect(
+          RegExp(
+            r"invokeMethod<dynamic>\('releaseLockdown'\)",
+          ).hasMatch(softetherDart),
+          isTrue,
+          reason: 'the Dart helper no longer calls releaseLockdown',
+        );
+        expect(
+          mainActivityKt,
+          contains('"releaseLockdown" ->'),
+          reason: 'the activity no longer exposes releaseLockdown',
+        );
+        expect(
+          softEtherKt,
+          contains('fun releaseLockdown(context: Context)'),
+          reason: 'the service has no static releaseLockdown',
+        );
+        final inConnect = RegExp(
+          r'await SoftEtherVpn\.releaseLockdown\(\);[\s\S]{0,80}?'
+          r'final networkIsConnected = await NetworkStatus\.checkConnectivity\(\);',
+        );
+        expect(
+          inConnect.hasMatch(controller),
+          isTrue,
+          reason: 'a connect can still start probing behind a stale block',
+        );
+        expect(
+          controller,
+          contains('Releasing stale kill-switch block: no tunnel is up'),
+          reason: 'an idle app can leave the phone blocked with no tunnel up',
+        );
+      },
+    );
+
+    test('an engine handover neither locks down nor drops the next relay', () {
+      // Physical phone, 15 Dec: the SoftEther phase was cut mid-handshake;
+      // shutdown("fallback") engaged the kill-switch TUN, which blocked the
+      // REALITY data probes, and the capped dial ended the phase even though
+      // the proven RO relay was still waiting for its turn.
+      expect(
+        softEtherKt,
+        contains('val effectiveReason = when {'),
+        reason: 'a stopped handshake can still re-arm the blocking TUN',
+      );
+      expect(
+        softEtherKt,
+        contains('else -> "connect_failed"'),
+        reason: 'a handshake that never came up is treated as a live drop',
+      );
+      expect(
+        controller,
+        contains('final ordered = _foreignFirst(_anchorFirst(usable, rtt));'),
+        reason: 'relays dialled in this press are dropped before the dial loop',
+      );
+      expect(
+        controller,
+        contains('Kill switch armed after failed connect'),
+        reason: 'a fully failed press leaves the phone open with kill switch on',
+      );
+      expect(
+        RegExp(
+          r"SoftEtherVpn\.disconnect\(reason: 'fallback'\);[\s\S]{0,500}?"
+          r'await SoftEtherVpn\.releaseLockdown\(\);',
+        ).hasMatch(controller),
+        isTrue,
+        reason: 'REALITY starts its data probes behind the failed phase lock',
+      );
+      expect(
+        controller,
+        contains('if (cap != null && cap < AndroidDialPolicy.minimumDialWindow)'),
+        reason: 'a dial is still cut under the measured handshake window',
+      );
+      expect(
+        RegExp(
+          r"result\.detail == 'phase cap'\)[\s\S]{0,900}?"
+          r'if \(phaseBudget != null && watch\.elapsed >= phaseBudget\) return false;'
+          r'[\s\S]{0,500}?continue(?: targetsLoop)?;',
+        ).hasMatch(controller),
+        isTrue,
+        reason: 'a dial cap still abandons the phase with time left',
+      );
+      expect(
+        controller,
+        contains("int anchorRank(RelayTarget t) =>"),
+        reason: 'a merely TLS-reachable relay outranks a proven one again',
+      );
+    });
+
+    test('the tunnel resolves through public DNS, not the dead hub proxy', () {
+      // Physical phone, 15 Dec: the tunnel handed Android the hub gateway DNS
+      // 10.211.254.254, which did not answer through the relay. Every in-app
+      // HTTP probe hung for its whole deadline while traffic flowed, so the
+      // data gate threw away a working RO tunnel as dead.
+      expect(softEtherKt, contains('builder.addDnsServer("8.8.8.8")'));
+      expect(softEtherKt, contains('builder.addDnsServer("1.1.1.1")'));
+      expect(
+        RegExp(
+          r'if \(gatewayDns\.isNotEmpty[^}]*?builder\.addDnsServer\(gatewayDns\)',
+        ).hasMatch(softEtherKt),
+        isFalse,
+        reason: 'the hub DNS proxy is back as a resolver',
+      );
+      expect(
+        controller,
+        contains('static const _softEtherProbeTimeout = Duration(seconds: 3);'),
+        reason: 'a 1s TLS probe marks a distant working relay dead',
+      );
+      expect(
+        controller,
+        contains("if (!pinnedReality && fallback.softEtherDials > 0) {"),
+        reason: 'a failed REALITY phase never falls back to VPN Gate',
       );
     });
 

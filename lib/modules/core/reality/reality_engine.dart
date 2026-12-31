@@ -53,7 +53,7 @@ class RealityEngine {
 
   /// Controlled HTTPS endpoint for exact payload + SHA-256 verification.
   ///
-  /// Set via --dart-define=CONTROLLED_PROBE_URL=https://<mac-ip>:8443/probe
+  /// Set via `--dart-define=CONTROLLED_PROBE_URL=https://<mac-ip>:8443/probe`
   /// during Wi-Fi testing. When empty, the controlled probe is skipped and
   /// the gate relies on the public bulk probe above.
   static const controlledProbeUrl = String.fromEnvironment(
@@ -68,9 +68,9 @@ class RealityEngine {
   static const controlledProbeMinBytes = 128 * 1024;
 
   static const connectTimeout = Duration(seconds: 12);
-  static const tunnelProbeTimeout = Duration(seconds: 10);
-  static const _traceProbeTimeout = Duration(seconds: 6);
-  static const _dnsTimeout = Duration(seconds: 4);
+  static const tunnelProbeTimeout = Duration(seconds: 8);
+  static const _traceProbeTimeout = Duration(seconds: 4);
+  static const _dnsTimeout = Duration(seconds: 3);
 
   /// 128 KiB in ten seconds is ~13 KB/s: the floor at which a page load
   /// finishes instead of hanging halfway through its largest resource.
@@ -181,7 +181,7 @@ class RealityEngine {
   /// [blockedApps] is the split-tunnel deny list. The plugin cannot express an
   /// allow list, so callers must skip REALITY for that mode.
   Future<String?> start(RealityRelay relay, {List<String>? blockedApps}) async {
-    print('[RealityEngine] start() called for ${relay.displayName}');
+    _log.addLog('[RealityEngine] start() called for ${relay.displayName}');
     if (!isSupported) return 'unsupported';
     final client = await _ensureClient();
     await stop();

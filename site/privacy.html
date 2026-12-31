@@ -4,12 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Privacy policy — BULBVPN</title>
-  <meta name="description" content="What BULBVPN collects, what it connects to, and what community VPN endpoints can see. No accounts, no browsing logs uploaded.">
+  <meta name="description" content="What BULBVPN collects, what it connects to, and what community VPN endpoints can see. Optional account, no browsing logs uploaded.">
   <meta name="theme-color" content="#0A0D14">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="BULBVPN">
   <meta property="og:title" content="Privacy policy — BULBVPN">
-  <meta property="og:description" content="No accounts, no browsing logs uploaded — and an itemised list of every remote service the app talks to.">
+  <meta property="og:description" content="No browsing logs uploaded, an optional account for purchase restore — and an itemised list of every remote service the app talks to.">
   <meta property="og:url" content="https://bulbvpn-e9b4c.web.app/privacy">
   <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -41,14 +41,15 @@
         <span class="eyebrow">Legal</span>
         <h1>Privacy policy</h1>
         <p class="lead">
-          The short version: the app has no accounts, does not upload your
-          browsing history. Release builds do not show a session log. It does
-          talk to a small, fixed set of remote services — each named below — and
-          routes your traffic through community-run VPN servers.
+          The short version: BULBVPN works without an account and never uploads
+          your browsing history. An optional account exists only so you can
+          restore a Premium purchase across devices. The app talks to a small,
+          fixed set of remote services — each named below — and routes your
+          traffic through community-run VPN servers.
         </p>
         <div class="doc-meta">
-          <span>Effective · 28 October 2026</span>
-          <span>Applies to · BULBVPN Android app &amp; this website</span>
+          <span>Effective · 31 December 2026</span>
+          <span>Applies to · BULBVPN Android &amp; iOS apps &amp; this website</span>
         </div>
       </div>
     </section>
@@ -78,29 +79,49 @@
           run a speed test, or browse this site.
         </p>
         <p>
-          BULBVPN does not require an account. We do not know who you are, and
-          we do not want to find out.
+          BULBVPN does not require an account to use the free tier. An optional
+          account (email and password, via Supabase) exists so you can restore a
+          Premium purchase on a new device. If you create one, we store your
+          email address and an anonymous user id; we do not collect your name,
+          phone number, or payment details — billing is handled entirely by
+          Google Play or the App Store. You can delete your account and its data
+          at any time by emailing the address in section 11.
         </p>
 
         <h2 id="collect">2. What we collect</h2>
         <p>We collect only the following categories of information:</p>
         <ul>
           <li>
+            <strong>Account data (optional)</strong> — if you create an account
+            to restore a Premium purchase, we store your email address and an
+            anonymous user id via Supabase. This is never required to use the
+            free tier, and we do not collect your name, phone number, or payment
+            details.
+          </li>
+          <li>
             <strong>Usage events via Firebase Analytics</strong> — how the app's
-            connection features are used, described in section 3.
+            connection and purchase features are used, described in section 3.
+            If you are signed in, events are associated with your anonymous user
+            id.
+          </li>
+          <li>
+            <strong>Crash reports and diagnostics via Firebase Crashlytics</strong>
+            — app version, device model, operating system, stack traces, and
+            connection diagnostics, processed by Google on our behalf under the
+            Google Privacy Policy.
+          </li>
+          <li>
+            <strong>Purchase status via Google Play / RevenueCat</strong> —
+            whether a Premium entitlement is active, so the app can unlock
+            features. Payment details are handled entirely by Google Play or the
+            App Store and are never seen by us.
           </li>
           <li>
             <strong>Advertising data via Google AdMob</strong> — advertising
-            identifiers, IP address, device and app information, approximate
-            location derived from the IP address, and ad interaction data,
-            described in section 4. This applies to the free, ad-supported
-            build.
-          </li>
-          <li>
-            <strong>Standard Google Play / Firebase technical data</strong> —
-            such as app version, device model, operating system version, and
-            crash diagnostics that Google processes on our behalf under the
-            Google Privacy Policy.
+            identifiers, IP address, device and app information, and ad
+            interaction data, described in section 4. Advertising is currently
+            <strong>disabled</strong> in the shipped build; this section applies
+            only if ads are enabled in a future build.
           </li>
           <li>
             <strong>Your public IP address, transiently</strong> — when the app
@@ -110,9 +131,9 @@
           </li>
         </ul>
         <div class="callout">
-          We do <strong>not</strong> collect: your name, email, phone number,
-          payment details (there is no billing), the domains or addresses you
-          visit through the tunnel, DNS queries, or the contents of any traffic.
+          We do <strong>not</strong> collect: your name, phone number, payment
+          details, the domains or addresses you visit through the tunnel, DNS
+          queries, or the contents of any traffic.
         </div>
 
         <h2 id="analytics">3. Analytics events</h2>
@@ -151,6 +172,26 @@
               <td>server name</td>
               <td>You pick a server from the list</td>
             </tr>
+            <tr>
+              <td>premium_paywall_viewed</td>
+              <td>—</td>
+              <td>You open the Premium paywall</td>
+            </tr>
+            <tr>
+              <td>premium_purchase / premium_restore</td>
+              <td>product id</td>
+              <td>You buy or restore Premium</td>
+            </tr>
+            <tr>
+              <td>login / sign_up / account_signed_out</td>
+              <td>method (email)</td>
+              <td>You sign in, register, or sign out</td>
+            </tr>
+            <tr>
+              <td>vpn_failed</td>
+              <td>ip, ping, stage, server label</td>
+              <td>A connection attempt fails</td>
+            </tr>
           </tbody>
         </table>
         <p>
@@ -160,8 +201,14 @@
         </p>
 
         <h2 id="ads">4. Advertising (Google AdMob)</h2>
+        <div class="callout">
+          Advertising is currently <strong>disabled</strong> in the shipped
+          build. The Google Mobile Ads SDK is bundled but is never
+          initialised, so no advertising identifiers are collected today. The
+          description below applies only if a future build enables ads.
+        </div>
         <p>
-          The free build of the app shows banner ads served by
+          If enabled, the free build shows banner ads served by
           <strong>Google AdMob</strong> (Google Ireland Limited / Google LLC).
           To serve and measure ads, the Google Mobile Ads SDK may collect and
           process: advertising identifiers (the Android Advertising ID; on iOS
@@ -313,8 +360,8 @@
             <span class="tag">SECURE TUNNEL</span>
           </a>
           <p>
-            A private OpenVPN client for Wi-Fi and mobile data. Exit IP on screen and session
-            logs on device — free to use, no account required.
+            A private multi-protocol VPN for Wi-Fi and mobile data. Exit IP on
+            screen. Free to use; an optional account and Premium are available.
           </p>
         </div>
         <div class="footer-col">

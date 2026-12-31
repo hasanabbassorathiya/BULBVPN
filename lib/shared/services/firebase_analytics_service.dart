@@ -88,6 +88,18 @@ class FirebaseAnalyticsService {
   Future<void> logSupportOpened(String channel) =>
       _log('support_opened', {'channel': channel});
 
+  Future<void> logLogin() => _log('login', {'method': 'email'});
+
+  Future<void> logSignUp() => _log('sign_up', {'method': 'email'});
+
+  Future<void> logAccountSignedOut() => _log('account_signed_out');
+
+  Future<void> logInviteShared({String? referrerId}) => _log('share', {
+    'content_type': 'invite_link',
+    'method': 'copy_link',
+    if (referrerId != null && referrerId.isNotEmpty) 'referrer_id': referrerId,
+  });
+
   Future<void> logVpnFailed({
     required String ip,
     required int ping,

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'package:bulbvpn/core/theme/app_text_styles.dart';
 import 'package:bulbvpn/core/theme/simple_colors.dart';
 import 'package:bulbvpn/design/tokens.dart';
 
@@ -12,6 +13,7 @@ class ServerSelector extends StatelessWidget {
     required this.flagCode,
     required this.live,
     required this.onTap,
+    this.notPrivate = false,
   });
 
   final String label;
@@ -19,24 +21,34 @@ class ServerSelector extends StatelessWidget {
   final bool live;
   final VoidCallback onTap;
 
+  /// Public (community/bootstrap) relays are shown with a visible NOT PRIVATE
+  /// badge; private relays (owned / your own server) never carry it.
+  final bool notPrivate;
+
   static const Key selectorKey = Key('server-selector');
 
   @override
   Widget build(BuildContext context) {
     final s = context.simple;
+    final reduce = MediaQuery.disableAnimationsOf(context);
     return Semantics(
       button: true,
-      label: 'Location: $label. Tap to change.',
+      label:
+          'Location: $label${notPrivate ? ', not private' : ''}. Tap to change.',
       child: InkWell(
         key: ServerSelector.selectorKey,
         onTap: onTap,
         borderRadius: BorderRadius.circular(BulbRadii.lg),
-        child: Container(
+        child: AnimatedContainer(
+          duration: reduce ? Duration.zero : BulbMotion.normal,
+          curve: BulbMotion.ease,
           padding: const EdgeInsets.all(BulbSpacing.md),
           decoration: BoxDecoration(
             color: s.surface,
             borderRadius: BorderRadius.circular(BulbRadii.lg),
-            border: Border.all(color: s.hairline),
+            border: Border.all(
+              color: live ? s.connected.withValues(alpha: 0.45) : s.hairline,
+            ),
           ),
           child: Row(
             children: [
@@ -59,24 +71,40 @@ class ServerSelector extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(
-                      live ? 'YOUR LOCATION' : 'FASTEST LOCATION',
-                      style: TextStyle(
-                        color: s.inkFaint,
-                        fontSize: 10,
-                        fontWeight: FontWeight.w600,
-                        letterSpacing: 1.1,
-                      ),
+                    Row(
+                      children: [
+                        Text(
+                          live ? 'YOUR LOCATION' : 'FASTEST LOCATION',
+                          style: AppTextStyles.label(
+                            color: s.inkFaint,
+                            size: 10,
+                            tracking: 1.1,
+                          ),
+                        ),
+                        if (notPrivate) ...[
+                          const SizedBox(width: BulbSpacing.xs),
+                          _NotPrivateBadge(s: s),
+                        ],
+                      ],
                     ),
                     const SizedBox(height: 2),
-                    Text(
-                      label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: s.ink,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
+                    AnimatedSwitcher(
+                      duration: reduce ? Duration.zero : BulbMotion.normal,
+                      layoutBuilder: (current, previous) => Stack(
+                        alignment: Alignment.centerLeft,
+                        clipBehavior: Clip.none,
+                        children: [...previous, if (current != null) current],
+                      ),
+                      child: Text(
+                        label,
+                        key: ValueKey(label),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTextStyles.title(
+                          color: s.ink,
+                          size: 15,
+                          weight: FontWeight.w700,
+                        ),
                       ),
                     ),
                   ],
@@ -97,5 +125,27 @@ class ServerSelector extends StatelessWidget {
     final b = code.toUpperCase().codeUnitAt(1) - 65;
     if (a < 0 || a > 25 || b < 0 || b > 25) return '';
     return String.fromCharCodes([base + a, base + b]);
+  }
+}
+
+class _NotPrivateBadge extends StatelessWidget {
+  const _NotPrivateBadge({required this.s});
+
+  final SimpleColors s;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: s.error.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(BulbRadii.pill),
+        border: Border.all(color: s.error.withValues(alpha: 0.25)),
+      ),
+      child: Text(
+        'NOT PRIVATE',
+        style: AppTextStyles.label(color: s.error, size: 8, tracking: 0.7),
+      ),
+    );
   }
 }
