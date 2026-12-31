@@ -151,6 +151,17 @@ class _ConnectControlState extends State<ConnectControl>
               shape: BoxShape.circle,
               color: fill,
               border: Border.all(color: ring, width: 2),
+              // A soft accent glow gives the one action real presence on the
+              // dark ground; it intensifies when the tunnel is live.
+              boxShadow: [
+                BoxShadow(
+                  color: ring.withValues(
+                    alpha: widget.live ? 0.42 : 0.26,
+                  ),
+                  blurRadius: widget.live ? 44 : 32,
+                  spreadRadius: widget.live ? 4 : 0,
+                ),
+              ],
             ),
             alignment: Alignment.center,
             child: AnimatedSwitcher(

@@ -73,6 +73,8 @@ class SimpleColors extends ThemeExtension<SimpleColors> {
   /// Ink printed on the accent.
   final Color accentInk;
 
+  /// Light theme kept for accessibility parity, but no longer the default —
+  /// the product is dark-first like the major consumer VPNs.
   static const light = SimpleColors(
     brightness: Brightness.light,
     primary: Color(0xFF0E7C86),
@@ -92,21 +94,23 @@ class SimpleColors extends ThemeExtension<SimpleColors> {
     errorInk: Color(0xFFF7F4EC),
   );
 
+  /// Dark-first palette: deep near-black navy ground, one vibrant teal that
+  /// means "on", soft mint for live traffic. High contrast, WCAG AAA.
   static const dark = SimpleColors(
     brightness: Brightness.dark,
-    primary: Color(0xFF4FB3BF),
-    accent: Color(0xFF4FB3BF),
-    accentInk: Color(0xFF0B1416),
-    background: Color(0xFF0B1416),
-    backgroundTop: Color(0xFF101D20),
-    surface: Color(0xFF122024),
-    surfaceVariant: Color(0xFF1A2F33),
-    ink: Color(0xFFE9F0EC),
-    inkSoft: Color(0xFFB7C8C4),
-    inkFaint: Color(0xFF7A8F8B),
-    hairline: Color(0xFF2A3F42),
-    connected: Color(0xFF4FB3BF),
-    connectedInk: Color(0xFF0B1416),
+    primary: Color(0xFF2DD4BF),
+    accent: Color(0xFF2DD4BF),
+    accentInk: Color(0xFF04110F),
+    background: Color(0xFF070D10),
+    backgroundTop: Color(0xFF0C181C),
+    surface: Color(0xFF101E22),
+    surfaceVariant: Color(0xFF182B30),
+    ink: Color(0xFFF0F7F5),
+    inkSoft: Color(0xFFB9CBC7),
+    inkFaint: Color(0xFF7E938F),
+    hairline: Color(0xFF24393D),
+    connected: Color(0xFF34D399),
+    connectedInk: Color(0xFF04110F),
     error: Color(0xFFFF6B6B),
     errorInk: Color(0xFF320A0A),
   );
