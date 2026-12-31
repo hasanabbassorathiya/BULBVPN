@@ -64,6 +64,7 @@ class SpeedGauge extends StatelessWidget {
                   tick: s.inkFaint.withValues(alpha: 0.55),
                   needle: state == GaugeState.idle ? s.inkFaint : color,
                   glow: color,
+                  ground: s.background,
                   active: running || state == GaugeState.done,
                 ),
               ),
@@ -212,6 +213,7 @@ class _GaugePainter extends CustomPainter {
     required this.tick,
     required this.needle,
     required this.glow,
+    required this.ground,
     required this.active,
   });
 
@@ -221,6 +223,7 @@ class _GaugePainter extends CustomPainter {
   final Color tick;
   final Color needle;
   final Color glow;
+  final Color ground;
   final bool active;
 
   static const double _start = math.pi * 0.78;
@@ -319,7 +322,7 @@ class _GaugePainter extends CustomPainter {
     canvas.drawCircle(
       tip,
       3,
-      Paint()..color = const Color(0xFF0A1523),
+      Paint()..color = ground,
     );
   }
 

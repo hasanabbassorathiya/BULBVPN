@@ -19,6 +19,7 @@ class SpeedMetricsRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final s = context.simple;
     return Row(
       children: [
         Expanded(
@@ -27,7 +28,7 @@ class SpeedMetricsRow extends StatelessWidget {
             label: 'DOWNLOAD',
             value: download > 0 ? doubleFormatNumber(download) : '—',
             unit: 'Mbps',
-            tint: const Color(0xFF14D6C8),
+            tint: s.accent,
           ),
         ),
         const SizedBox(width: 10),
@@ -37,7 +38,7 @@ class SpeedMetricsRow extends StatelessWidget {
             label: 'UPLOAD',
             value: upload > 0 ? doubleFormatNumber(upload) : '—',
             unit: 'Mbps',
-            tint: const Color(0xFF7C8CFF),
+            tint: s.accent,
           ),
         ),
         const SizedBox(width: 10),
@@ -47,7 +48,7 @@ class SpeedMetricsRow extends StatelessWidget {
             label: 'PING',
             value: ping > 0 ? '$ping' : '—',
             unit: 'ms',
-            tint: const Color(0xFF22E3A4),
+            tint: s.connected,
           ),
         ),
       ],
