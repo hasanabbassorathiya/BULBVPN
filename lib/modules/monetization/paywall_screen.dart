@@ -1,7 +1,9 @@
 import 'package:bulbvpn/app/links.dart';
 import 'package:bulbvpn/core/theme/app_text_styles.dart';
 import 'package:bulbvpn/core/theme/simple_colors.dart';
+import 'package:bulbvpn/design/tokens.dart';
 import 'package:bulbvpn/modules/monetization/premium.dart';
+import 'package:bulbvpn/shared/simple/pressable.dart';
 import 'package:bulbvpn/shared/simple/simple_key.dart';
 import 'package:bulbvpn/shared/simple/simple_note.dart';
 import 'package:bulbvpn/shared/simple/simple_section.dart';
@@ -166,6 +168,8 @@ class _PremiumScreenState extends ConsumerState<PremiumScreen> {
                       SimpleSection(title: 'Premium'),
                       _feature('Priority relays', s),
                       _feature('No ads', s),
+                      _feature('Every country unlocked', s),
+                      _feature('Multi-device use', s),
                       const SizedBox(height: 26),
                       if (active)
                         SimpleSection(
@@ -200,8 +204,11 @@ class _PremiumScreenState extends ConsumerState<PremiumScreen> {
                         )
                       else if (ordered.isNotEmpty) ...[
                         SimpleSection(title: 'Plans'),
-                        for (final package in ordered)
-                          _planRow(package),
+                        const SizedBox(height: 4),
+                        for (final package in ordered) ...[
+                          _planCard(package, s),
+                          const SizedBox(height: 12),
+                        ],
                       ]
                       else
                         _unavailable(s),
@@ -267,26 +274,106 @@ class _PremiumScreenState extends ConsumerState<PremiumScreen> {
   Widget _feature(String title, SimpleColors s) {
     return SimpleTermRow(
       title: title,
-      trailing: Icon(Icons.check_rounded, size: 18, color: s.connectedInk),
+      trailing: Icon(Icons.check_circle_rounded, size: 18, color: s.connected),
     );
   }
 
-  Widget _planRow(Package package) {
+  /// A tappable plan card. The annual plan is the deal, so it carries the
+  /// accent ring and a "Best value" mark; the monthly is the quiet option.
+  /// Tapping the card buys — one obvious action per card.
+  Widget _planCard(Package package, SimpleColors s) {
     final premium = ref.watch(premiumProvider);
     final eligibility =
         premium.trialEligibility[package.storeProduct.identifier];
-    final trialNote =
-        eligibility == IntroEligibilityStatus.introEligibilityStatusEligible
-        ? ' · free trial available'
-        : '';
+    final trialEligible =
+        eligibility == IntroEligibilityStatus.introEligibilityStatusEligible;
+    final isAnnual = package.packageType == PackageType.annual;
     final price = package.storeProduct.priceString;
-    return SimpleTermRow(
-      title: _planTitle(package),
-      sub: '${_planCharge(package)}$trialNote · $price',
-      trailing: SimpleKey(
-        label: _busy ? 'Working…' : 'Choose',
-        busy: _busy,
-        onTap: _busy ? null : () => _buy(package),
+
+    return Pressable(
+      onTap: _busy ? null : () => _buy(package),
+      haptic: PressHaptic.light,
+      pressedScale: 0.98,
+      child: Container(
+        padding: const EdgeInsets.all(BulbSpacing.md + 2),
+        decoration: BoxDecoration(
+          color: s.surface,
+          borderRadius: BorderRadius.circular(BulbRadii.lg),
+          border: isAnnual
+              ? Border.all(color: s.accent, width: 1.4)
+              : null,
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    children: [
+                      Text(
+                        _planTitle(package),
+                        style: AppTextStyles.title(
+                          color: s.ink,
+                          size: 16,
+                          weight: FontWeight.w700,
+                        ),
+                      ),
+                      if (isAnnual) ...[
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: s.accent.withValues(alpha: 0.16),
+                            borderRadius: BorderRadius.circular(BulbRadii.pill),
+                          ),
+                          child: Text(
+                            'BEST VALUE',
+                            style: AppTextStyles.label(
+                              color: s.accent,
+                              size: 9,
+                              tracking: 0.8,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    trialEligible ? 'Free trial, then $price' : price,
+                    style: AppTextStyles.body(
+                      color: s.inkSoft,
+                      size: 13,
+                      weight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    _planCharge(package),
+                    style: AppTextStyles.body(color: s.inkFaint, size: 11.5),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 12),
+            _busy
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : Icon(
+                    Icons.arrow_forward_rounded,
+                    size: 20,
+                    color: isAnnual ? s.accent : s.inkFaint,
+                  ),
+          ],
+        ),
       ),
     );
   }

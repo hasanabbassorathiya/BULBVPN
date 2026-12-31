@@ -90,9 +90,8 @@ class SpeedTestView extends StatelessWidget {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             decoration: BoxDecoration(
-              color: s.surface.withValues(alpha: 0.6),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: s.hairline),
+              color: s.surface,
+              borderRadius: BorderRadius.circular(20),
             ),
             child: Row(
               children: [

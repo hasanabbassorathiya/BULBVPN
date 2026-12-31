@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 
-/// Deep-navy theme in the grammar of the big consumer VPNs.
+/// BULB design language v2 — dark-first, in the grammar of the best consumer
+/// VPN apps (Proton, Surfshark, Nord).
 ///
-/// Near-black navy ground, white print, one bright teal that means "on", and a
-/// soft mint for confirmed traffic. One palette only — no day/night split.
+/// One accent (electric teal) and one cool grey family. Depth comes from
+/// layered near-black surfaces, never from borders or shadows on every card.
+/// The mint is reserved for "bytes are crossing"; red only for fault.
 @immutable
 class SimpleColors extends ThemeExtension<SimpleColors> {
   const SimpleColors({
@@ -74,45 +76,47 @@ class SimpleColors extends ThemeExtension<SimpleColors> {
   final Color accentInk;
 
   /// Light theme kept for accessibility parity, but no longer the default —
-  /// the product is dark-first like the major consumer VPNs.
+  /// the product is dark-first like the major consumer VPNs. One cool grey
+  /// family; the teal is the only hue spent on action.
   static const light = SimpleColors(
     brightness: Brightness.light,
-    primary: Color(0xFF0E7C86),
-    accent: Color(0xFF0E7C86),
-    accentInk: Color(0xFFF7F4EC),
-    background: Color(0xFFE9F0EC),
-    backgroundTop: Color(0xFFF7F4EC),
-    surface: Color(0xFFF7F4EC),
-    surfaceVariant: Color(0xFFDCE8E2),
-    ink: Color(0xFF0E1B1D),
-    inkSoft: Color(0xFF2F4A4D),
-    inkFaint: Color(0xFF6B7F7C),
-    hairline: Color(0xFFBFD0C8),
-    connected: Color(0xFF0E7C86),
-    connectedInk: Color(0xFFF7F4EC),
-    error: Color(0xFFB42318),
-    errorInk: Color(0xFFF7F4EC),
+    primary: Color(0xFF0D9488),
+    accent: Color(0xFF0D9488),
+    accentInk: Color(0xFFF7FAFA),
+    background: Color(0xFFF4F7F6),
+    backgroundTop: Color(0xFFFFFFFF),
+    surface: Color(0xFFFFFFFF),
+    surfaceVariant: Color(0xFFE7EDEC),
+    ink: Color(0xFF0B1517),
+    inkSoft: Color(0xFF3D5250),
+    inkFaint: Color(0xFF71827F),
+    hairline: Color(0xFFD8E2E0),
+    connected: Color(0xFF059669),
+    connectedInk: Color(0xFFF7FAFA),
+    error: Color(0xFFDC2626),
+    errorInk: Color(0xFFF7FAFA),
   );
 
-  /// Dark-first palette: deep near-black navy ground, one vibrant teal that
-  /// means "on", soft mint for live traffic. High contrast, WCAG AAA.
+  /// Dark-first palette: near-black cool ground, layered surfaces, one
+  /// electric teal that means "on". High contrast, WCAG AAA. Depth is tone —
+  /// no card carries a border.
   static const dark = SimpleColors(
     brightness: Brightness.dark,
     primary: Color(0xFF2DD4BF),
     accent: Color(0xFF2DD4BF),
-    accentInk: Color(0xFF04110F),
-    background: Color(0xFF070D10),
-    backgroundTop: Color(0xFF0C181C),
-    surface: Color(0xFF101E22),
-    surfaceVariant: Color(0xFF182B30),
-    ink: Color(0xFFF0F7F5),
-    inkSoft: Color(0xFFB9CBC7),
-    inkFaint: Color(0xFF7E938F),
-    hairline: Color(0xFF24393D),
+    accentInk: Color(0xFF03110E),
+    background: Color(0xFF060A0C),
+    backgroundTop: Color(0xFF0A1114),
+    surface: Color(0xFF0F171A),
+    surfaceVariant: Color(0xFF162226),
+    ink: Color(0xFFF2F7F6),
+    inkSoft: Color(0xFFAEC2BE),
+    inkFaint: Color(0xFF6E8280),
+    hairline: Color(0xFF1C2A2E),
     connected: Color(0xFF34D399),
-    connectedInk: Color(0xFF04110F),
-    error: Color(0xFFFF6B6B),
-    errorInk: Color(0xFF320A0A),
+    connectedInk: Color(0xFF03110E),
+    error: Color(0xFFF87171),
+    errorInk: Color(0xFF2A0808),
   );
 
   bool get isLight => brightness == Brightness.light;

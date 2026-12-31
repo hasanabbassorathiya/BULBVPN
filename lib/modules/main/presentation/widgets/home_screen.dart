@@ -59,6 +59,31 @@ class HomeScreen extends StatelessWidget {
                     ),
                   ),
                 ),
+                // One ambient accent bloom behind the connect disc so the
+                // ground reads as lit space, not a flat sheet. Live brightens
+                // it to mint.
+                Positioned(
+                  top: horizonY - 150,
+                  left: constraints.maxWidth / 2 - 150,
+                  child: IgnorePointer(
+                    child: AnimatedContainer(
+                      duration: reduce ? Duration.zero : BulbMotion.slow,
+                      curve: BulbMotion.ease,
+                      width: 300,
+                      height: 300,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: RadialGradient(
+                          colors: [
+                            (live ? s.connected : s.accent)
+                                .withValues(alpha: live ? 0.16 : 0.10),
+                            Colors.transparent,
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
                 Positioned(
                   top: horizonY,
                   left: 0,
@@ -255,9 +280,8 @@ class HomeScreen extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(BulbSpacing.sm + 2),
       decoration: BoxDecoration(
-        color: s.error.withValues(alpha: 0.08),
+        color: s.error.withValues(alpha: 0.10),
         borderRadius: BorderRadius.circular(BulbRadii.md),
-        border: Border.all(color: s.error.withValues(alpha: 0.25)),
       ),
       child: Row(
         children: [
@@ -308,7 +332,6 @@ class HomeScreen extends StatelessWidget {
       decoration: BoxDecoration(
         color: s.surface,
         borderRadius: BorderRadius.circular(BulbRadii.lg),
-        border: Border.all(color: s.hairline),
       ),
       child: Row(
         children: [
@@ -369,9 +392,8 @@ class HomeScreen extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.all(BulbSpacing.md),
         decoration: BoxDecoration(
-          color: Colors.transparent,
+          color: s.surface,
           borderRadius: BorderRadius.circular(BulbRadii.lg),
-          border: Border.all(color: s.hairline),
         ),
         child: Row(
           children: [
@@ -395,15 +417,12 @@ class HomeScreen extends StatelessWidget {
                       const SizedBox(width: BulbSpacing.xs),
                       Container(
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 5,
-                          vertical: 1,
+                          horizontal: 6,
+                          vertical: 2,
                         ),
                         decoration: BoxDecoration(
-                          color: s.error.withValues(alpha: 0.08),
+                          color: s.error.withValues(alpha: 0.12),
                           borderRadius: BorderRadius.circular(BulbRadii.pill),
-                          border: Border.all(
-                            color: s.error.withValues(alpha: 0.25),
-                          ),
                         ),
                         child: Text(
                           'NOT PRIVATE',

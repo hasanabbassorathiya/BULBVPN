@@ -16,6 +16,8 @@ class BulbSpacing {
   static const double xxl = 48;
 }
 
+/// The one corner-radius scale in the app, stated as a rule and never mixed:
+/// actions are pills, cards 20, inputs 14, chips/small 10.
 class BulbRadii {
   BulbRadii._();
   static const double sm = 10;

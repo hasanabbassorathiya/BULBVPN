@@ -31,16 +31,20 @@ class SimpleTermRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = context.simple;
     final titleColor = failed ? s.error : s.ink;
-    return InkWell(
-      onTap: onTap,
-      onLongPress: onLongPress,
-      borderRadius: BorderRadius.circular(8),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-        decoration: BoxDecoration(
-          color: selected ? s.surfaceVariant : s.surface,
-          borderRadius: BorderRadius.circular(8),
-        ),
+    return Padding(
+      // Rows are inset from the screen edge so the surface card reads as a
+      // distinct layer against the ground.
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 3),
+      child: InkWell(
+        onTap: onTap,
+        onLongPress: onLongPress,
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          decoration: BoxDecoration(
+            color: selected ? s.surfaceVariant : s.surface,
+            borderRadius: BorderRadius.circular(14),
+          ),
         child: Row(
           children: [
             Expanded(
@@ -88,6 +92,7 @@ class SimpleTermRow extends StatelessWidget {
               ),
             ],
           ],
+        ),
         ),
       ),
     );

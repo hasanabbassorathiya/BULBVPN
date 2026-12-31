@@ -10,8 +10,8 @@ class SimpleTheme {
   static ThemeData _build(SimpleColors c) {
     final scheme = ColorScheme(
       brightness: c.brightness,
-      primary: c.primary,
-      onPrimary: c.ink,
+      primary: c.accent,
+      onPrimary: c.accentInk,
       secondary: c.connected,
       onSecondary: c.connectedInk,
       error: c.error,
@@ -69,18 +69,19 @@ class SimpleTheme {
         backgroundColor: c.surface,
         surfaceTintColor: Colors.transparent,
         modalBackgroundColor: c.surface,
-        modalBarrierColor: Colors.black.withValues(alpha: 0.6),
-        dragHandleColor: c.hairline,
+        modalBarrierColor: Colors.black.withValues(alpha: 0.65),
+        dragHandleColor: c.inkFaint.withValues(alpha: 0.5),
+        elevation: 0,
         shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
         ),
       ),
       dialogTheme: DialogThemeData(
-        backgroundColor: c.surface,
+        backgroundColor: c.surfaceVariant,
         surfaceTintColor: Colors.transparent,
+        elevation: 0,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: BorderSide(color: c.hairline),
+          borderRadius: BorderRadius.circular(24),
         ),
       ),
       snackBarTheme: SnackBarThemeData(
@@ -88,10 +89,11 @@ class SimpleTheme {
         contentTextStyle: TextStyle(
           color: c.ink,
           fontSize: 13,
-          fontWeight: FontWeight.w400,
+          fontWeight: FontWeight.w500,
         ),
         behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        elevation: 8,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
@@ -148,12 +150,14 @@ class SimpleTheme {
         textColor: c.ink,
         minVerticalPadding: 14,
       ),
+      // Cards are borderless: depth comes from the surface tone against the
+      // ground, and the one elevation token lifts sheets and dialogs only.
       cardTheme: CardThemeData(
         color: c.surface,
         elevation: 0,
+        margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: BorderSide(color: c.hairline),
+          borderRadius: BorderRadius.circular(20),
         ),
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
@@ -161,13 +165,12 @@ class SimpleTheme {
           backgroundColor: c.accent,
           foregroundColor: c.accentInk,
           elevation: 0,
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(24),
-          ),
+          padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 16),
+          shape: const StadiumBorder(),
           textStyle: const TextStyle(
             fontSize: 15,
             fontWeight: FontWeight.w700,
+            letterSpacing: 0.2,
           ),
         ),
       ),

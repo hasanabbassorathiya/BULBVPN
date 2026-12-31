@@ -42,7 +42,6 @@ class IpCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: s.surface,
         borderRadius: BorderRadius.circular(BulbRadii.lg),
-        border: Border.all(color: s.hairline),
       ),
       child: AnimatedSwitcher(
         duration: reduce ? Duration.zero : BulbMotion.normal,

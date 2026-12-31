@@ -4,9 +4,8 @@ import 'package:bulbvpn/core/theme/simple_colors.dart';
 
 /// The surface card that holds one face of the app.
 ///
-/// Surface print on the light ground, with a hairline border and rounded
-/// corners. The sheet itself rounds its own corners; this is the card the
-/// face is printed on.
+/// Borderless by design: the surface tone lifts off the ground, and the one
+/// radius scale (cards = 20) gives every card the same silhouette.
 class SimpleCard extends StatelessWidget {
   const SimpleCard({super.key, required this.child});
 
@@ -18,8 +17,7 @@ class SimpleCard extends StatelessWidget {
     return DecoratedBox(
       decoration: BoxDecoration(
         color: s.surface,
-        border: Border.all(color: s.hairline),
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(20),
       ),
       child: child,
     );

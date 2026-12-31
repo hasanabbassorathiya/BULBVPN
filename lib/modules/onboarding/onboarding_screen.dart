@@ -224,7 +224,7 @@ class _Frame extends StatelessWidget {
                     delayMs: 0,
                     offset: 10,
                     child: ExcludeSemantics(
-                      child: _Seal(color: s.connected, surface: s.surface),
+                      child: _Seal(color: s.accent, surface: s.surface),
                     ),
                   ),
                   const SizedBox(height: 26),
@@ -346,10 +346,12 @@ class _SealState extends State<_Seal> with SingleTickerProviderStateMixin {
                     shape: BoxShape.circle,
                     color: widget.color,
                   ),
-                  child: const Icon(
+                  child: Icon(
                     Icons.power_settings_new_rounded,
                     size: 30,
-                    color: Color(0xFF00211F),
+                    // The power glyph sits on the accent disc, so it takes the
+                    // accent's own ink — never a hardcoded hue.
+                    color: context.simple.accentInk,
                   ),
                 ),
               ),

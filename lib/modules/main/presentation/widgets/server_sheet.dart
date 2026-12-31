@@ -1000,8 +1000,7 @@ class _SlipSkeletons extends StatelessWidget {
         margin: EdgeInsets.fromLTRB(type.px(26), 0, type.px(24), type.px(20)),
         decoration: BoxDecoration(
           color: s.surfaceVariant,
-          borderRadius: BorderRadius.circular(type.px(10)),
-          border: Border.all(color: s.hairline, width: type.px(2)),
+          borderRadius: BorderRadius.circular(type.px(20)),
         ),
       ),
     );

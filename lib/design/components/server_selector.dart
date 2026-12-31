@@ -39,17 +39,25 @@ class ServerSelector extends StatelessWidget {
         key: ServerSelector.selectorKey,
         onTap: onTap,
         borderRadius: BorderRadius.circular(BulbRadii.lg),
-        child: AnimatedContainer(
-          duration: reduce ? Duration.zero : BulbMotion.normal,
-          curve: BulbMotion.ease,
-          padding: const EdgeInsets.all(BulbSpacing.md),
-          decoration: BoxDecoration(
-            color: s.surface,
-            borderRadius: BorderRadius.circular(BulbRadii.lg),
-            border: Border.all(
-              color: live ? s.connected.withValues(alpha: 0.45) : s.hairline,
+          child: AnimatedContainer(
+            duration: reduce ? Duration.zero : BulbMotion.normal,
+            curve: BulbMotion.ease,
+            padding: const EdgeInsets.all(BulbSpacing.md),
+            decoration: BoxDecoration(
+              color: s.surface,
+              borderRadius: BorderRadius.circular(BulbRadii.lg),
+              // Live gets a mint tint on the surface, not a border; the
+              // borderless rule holds across every card on the face.
+              boxShadow: live
+                  ? [
+                      BoxShadow(
+                        color: s.connected.withValues(alpha: 0.10),
+                        blurRadius: 24,
+                        spreadRadius: 1,
+                      ),
+                    ]
+                  : null,
             ),
-          ),
           child: Row(
             children: [
               Container(

@@ -7,7 +7,8 @@ import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 
 /// The bottom bar: three destinations on the rail, then a 44 px action.
-/// A hairline separates it from the field; the live tab carries a teal mark.
+/// Borderless — the bar's surface tone lifts it off the ground; the active
+/// tab carries an accent pill, so state reads by shape as well as colour.
 class DefyxNavBar extends StatelessWidget {
   const DefyxNavBar({super.key});
 
@@ -19,14 +20,18 @@ class DefyxNavBar extends StatelessWidget {
     final path = GoRouterState.of(context).uri.path;
 
     return DecoratedBox(
-      decoration: BoxDecoration(
-        color: s.surface,
-        border: Border(top: BorderSide(color: s.hairline)),
+      decoration: const BoxDecoration(
+        color: Colors.transparent,
       ),
       child: SafeArea(
         top: false,
-        child: SizedBox(
+        child: Container(
           height: height,
+          margin: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+          decoration: BoxDecoration(
+            color: s.surface,
+            borderRadius: BorderRadius.circular(28),
+          ),
           child: Row(
             children: [
               Expanded(
@@ -110,30 +115,38 @@ class _NavDestination extends StatelessWidget {
           HapticFeedback.selectionClick();
           onTap();
         },
+        borderRadius: BorderRadius.circular(20),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(
-              active ? (activeIcon ?? icon) : icon,
-              size: 20,
-              color: color,
-            ),
-            const SizedBox(height: 4),
+            // The active tab's icon sits in a soft accent pill — state reads
+            // by shape first, colour second.
             AnimatedContainer(
-              duration: const Duration(milliseconds: 180),
+              duration: const Duration(milliseconds: 200),
               curve: Curves.easeOut,
-              height: 2,
-              width: active ? 18 : 0,
-              color: s.accent,
+              width: active ? 44 : 36,
+              height: active ? 28 : 24,
+              decoration: BoxDecoration(
+                color: active
+                    ? s.accent.withValues(alpha: 0.16)
+                    : Colors.transparent,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              alignment: Alignment.center,
+              child: Icon(
+                active ? (activeIcon ?? icon) : icon,
+                size: 20,
+                color: color,
+              ),
             ),
-            const SizedBox(height: 4),
+            const SizedBox(height: 3),
             Text(
               label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: AppTextStyles.label(
                 color: color,
-                size: 11,
+                size: 10.5,
                 tracking: 0.4,
               ).copyWith(fontWeight: active ? FontWeight.w600 : FontWeight.w500),
             ),

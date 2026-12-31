@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import 'package:bulbvpn/core/theme/app_text_styles.dart';
 import 'package:bulbvpn/core/theme/simple_colors.dart';
+import 'package:bulbvpn/design/tokens.dart';
 import 'package:bulbvpn/modules/core/relay_verdict.dart';
 
 /// One row on the card: a code, a title, a sub-line, a reading, and a verdict.
@@ -135,10 +136,7 @@ class SimpleRow extends StatelessWidget {
                           ),
                           decoration: BoxDecoration(
                             color: s.accent.withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(4),
-                            border: Border.all(
-                              color: s.accent.withValues(alpha: 0.4),
-                            ),
+                            borderRadius: BorderRadius.circular(BulbRadii.pill),
                           ),
                           child: Text(
                             badge!,
