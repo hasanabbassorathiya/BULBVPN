@@ -40,7 +40,9 @@ jobs:
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: "3.35.5"
+          # Must satisfy pubspec's sdk constraint (Dart ^3.10.0 = Flutter 3.38+);
+          # 3.35.5 ships Dart 3.9.2 and fails `flutter pub get` outright.
+          flutter-version: "3.50.4"
           channel: "stable"
           cache: true
 

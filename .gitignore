@@ -98,3 +98,7 @@ app.*.map.json
 
 # Supabase CLI scratch state
 supabase/.temp/
+
+# Local agent tooling (nested repos, not submodules of this project)
+/.claude/app-store-review-agent/
+/.claude/asc-skills/
