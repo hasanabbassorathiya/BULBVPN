@@ -1,103 +1,103 @@
 {
   "schema": 1,
-  "generated_at": "2026-12-20T21:16:20.704275+00:00",
+  "generated_at": "2026-12-31T20:54:42.189918+00:00",
   "catalog_modified_at": "2026-12-13T00:32:21.758241+00:00",
-  "healthy": 20,
+  "healthy": 19,
   "total": 99,
   "probes": [
     {
       "ip": "219.100.37.55",
       "ok": true,
-      "ms": 1947,
-      "jitter_ms": 491,
+      "ms": 1666,
+      "jitter_ms": 116,
       "port": 443,
       "error": ""
     },
     {
       "ip": "219.100.37.83",
       "ok": true,
-      "ms": 1915,
-      "jitter_ms": 769,
+      "ms": 1673,
+      "jitter_ms": 119,
       "port": 443,
       "error": ""
     },
     {
       "ip": "219.100.37.54",
       "ok": true,
-      "ms": 1891,
-      "jitter_ms": 825,
+      "ms": 1682,
+      "jitter_ms": 102,
       "port": 443,
       "error": ""
     },
     {
       "ip": "219.100.37.203",
       "ok": true,
-      "ms": 1952,
-      "jitter_ms": 672,
+      "ms": 1672,
+      "jitter_ms": 117,
       "port": 443,
       "error": ""
     },
     {
       "ip": "219.100.37.122",
       "ok": true,
-      "ms": 1943,
-      "jitter_ms": 514,
+      "ms": 1665,
+      "jitter_ms": 107,
       "port": 443,
       "error": ""
     },
     {
       "ip": "219.100.37.178",
       "ok": true,
-      "ms": 1916,
-      "jitter_ms": 680,
+      "ms": 1648,
+      "jitter_ms": 159,
       "port": 443,
       "error": ""
     },
     {
       "ip": "219.100.37.176",
       "ok": true,
-      "ms": 1944,
-      "jitter_ms": 655,
+      "ms": 1671,
+      "jitter_ms": 127,
       "port": 443,
       "error": ""
     },
     {
       "ip": "219.100.37.96",
       "ok": true,
-      "ms": 1791,
-      "jitter_ms": 273,
+      "ms": 1685,
+      "jitter_ms": 594,
       "port": 443,
       "error": ""
     },
     {
       "ip": "219.100.37.192",
       "ok": true,
-      "ms": 1739,
-      "jitter_ms": 656,
+      "ms": 1650,
+      "jitter_ms": 120,
       "port": 443,
       "error": ""
     },
     {
       "ip": "219.100.37.202",
       "ok": true,
-      "ms": 1953,
-      "jitter_ms": 670,
+      "ms": 1664,
+      "jitter_ms": 146,
       "port": 443,
       "error": ""
     },
     {
       "ip": "219.100.37.210",
       "ok": true,
-      "ms": 1912,
-      "jitter_ms": 744,
+      "ms": 1675,
+      "jitter_ms": 112,
       "port": 443,
       "error": ""
     },
     {
       "ip": "219.100.37.105",
       "ok": true,
-      "ms": 1713,
-      "jitter_ms": 774,
+      "ms": 1664,
+      "jitter_ms": 116,
       "port": 443,
       "error": ""
     },
@@ -107,7 +107,7 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:timeout,992:timeout,1194:timeout"
+      "error": "443:TimeoutError,992:TimeoutError,1194:TimeoutError"
     },
     {
       "ip": "126.36.95.203",
@@ -115,7 +115,7 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:timeout,992:timeout,1194:timeout"
+      "error": "443:TimeoutError,992:TimeoutError,1194:TimeoutError"
     },
     {
       "ip": "115.36.204.213",
@@ -123,7 +123,7 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:timeout,992:timeout,1194:timeout"
+      "error": "443:TimeoutError,992:TimeoutError,1194:TimeoutError"
     },
     {
       "ip": "121.164.146.116",
@@ -131,13 +131,13 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:timeout,992:timeout,1194:timeout"
+      "error": "443:TimeoutError,992:TimeoutError,1194:TimeoutError"
     },
     {
       "ip": "219.100.37.182",
       "ok": true,
-      "ms": 1915,
-      "jitter_ms": 109,
+      "ms": 1691,
+      "jitter_ms": 65,
       "port": 443,
       "error": ""
     },
@@ -147,7 +147,7 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:timeout,992:timeout,1194:timeout"
+      "error": "443:TimeoutError,992:TimeoutError,1194:TimeoutError"
     },
     {
       "ip": "220.92.53.186",
@@ -155,21 +155,21 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:timeout,992:timeout,1194:timeout"
+      "error": "443:TimeoutError,992:TimeoutError,1194:TimeoutError"
     },
     {
       "ip": "217.138.212.62",
       "ok": true,
-      "ms": 1876,
-      "jitter_ms": 705,
+      "ms": 967,
+      "jitter_ms": 275,
       "port": 443,
       "error": ""
     },
     {
       "ip": "115.179.206.241",
       "ok": true,
-      "ms": 1314,
-      "jitter_ms": 535,
+      "ms": 1034,
+      "jitter_ms": 221,
       "port": 443,
       "error": ""
     },
@@ -179,7 +179,7 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:timeout,992:timeout,1194:timeout"
+      "error": "443:TimeoutError,992:TimeoutError,1194:TimeoutError"
     },
     {
       "ip": "118.42.53.222",
@@ -187,7 +187,7 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:timeout,992:timeout,1194:timeout"
+      "error": "443:TimeoutError,992:TimeoutError,1194:TimeoutError"
     },
     {
       "ip": "118.33.153.180",
@@ -195,7 +195,7 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:timeout,992:timeout,1194:timeout"
+      "error": "443:TimeoutError,992:TimeoutError,1194:TimeoutError"
     },
     {
       "ip": "49.168.123.226",
@@ -203,13 +203,13 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:timeout,992:timeout,1194:timeout"
+      "error": "443:TimeoutError,992:TimeoutError,1194:TimeoutError"
     },
     {
       "ip": "219.100.37.22",
       "ok": true,
-      "ms": 1890,
-      "jitter_ms": 705,
+      "ms": 1666,
+      "jitter_ms": 223,
       "port": 443,
       "error": ""
     },
@@ -219,7 +219,7 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:timeout,992:timeout,1194:timeout"
+      "error": "443:TimeoutError,992:TimeoutError,1194:TimeoutError"
     },
     {
       "ip": "211.106.59.131",
@@ -227,7 +227,7 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:timeout,992:timeout,1194:timeout"
+      "error": "443:TimeoutError,992:TimeoutError,1194:TimeoutError"
     },
     {
       "ip": "38.49.242.56",
@@ -235,13 +235,13 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:timeout,992:ConnectionRefusedError,1194:ConnectionRefusedError"
+      "error": "443:TimeoutError,992:ConnectionRefusedError,1194:ConnectionRefusedError"
     },
     {
       "ip": "219.100.37.187",
       "ok": true,
-      "ms": 1724,
-      "jitter_ms": 901,
+      "ms": 1666,
+      "jitter_ms": 112,
       "port": 443,
       "error": ""
     },
@@ -251,7 +251,7 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:timeout,992:timeout,1194:timeout"
+      "error": "443:TimeoutError,992:TimeoutError,1194:TimeoutError"
     },
     {
       "ip": "119.195.241.13",
@@ -259,7 +259,7 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:SSLEOFError,992:ConnectionRefusedError,1194:ConnectionRefusedError"
+      "error": "443:TimeoutError,992:ConnectionRefusedError,1194:ConnectionRefusedError"
     },
     {
       "ip": "124.198.97.126",
@@ -267,7 +267,7 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:timeout,992:timeout,1194:timeout"
+      "error": "443:TimeoutError,992:TimeoutError,1194:TimeoutError"
     },
     {
       "ip": "115.91.247.98",
@@ -275,7 +275,7 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:timeout,992:timeout,1194:timeout"
+      "error": "443:TimeoutError,992:TimeoutError,1194:TimeoutError"
     },
     {
       "ip": "154.23.119.204",
@@ -283,7 +283,7 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:timeout,992:OSError,1194:timeout"
+      "error": "443:TimeoutError,992:TimeoutError,1194:TimeoutError"
     },
     {
       "ip": "219.240.6.118",
@@ -291,7 +291,7 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:timeout,992:timeout,1194:timeout"
+      "error": "443:TimeoutError,992:TimeoutError,1194:TimeoutError"
     },
     {
       "ip": "59.138.156.229",
@@ -299,7 +299,7 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:timeout,992:timeout,1194:timeout"
+      "error": "443:TimeoutError,992:TimeoutError,1194:TimeoutError"
     },
     {
       "ip": "125.132.34.207",
@@ -307,7 +307,7 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:timeout,992:timeout,1194:timeout"
+      "error": "443:TimeoutError,992:TimeoutError,1194:TimeoutError"
     },
     {
       "ip": "1.241.28.181",
@@ -315,7 +315,7 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:timeout,992:timeout,1194:timeout"
+      "error": "443:TimeoutError,992:TimeoutError,1194:TimeoutError"
     },
     {
       "ip": "121.165.121.91",
@@ -323,7 +323,7 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:timeout,992:timeout,1194:timeout"
+      "error": "443:TimeoutError,992:TimeoutError,1194:TimeoutError"
     },
     {
       "ip": "133.114.158.248",
@@ -331,7 +331,7 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:timeout,992:ConnectionRefusedError,1194:ConnectionRefusedError"
+      "error": "443:TimeoutError,992:ConnectionRefusedError,1194:ConnectionRefusedError"
     },
     {
       "ip": "58.188.38.34",
@@ -339,7 +339,7 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:timeout,992:timeout,1194:timeout"
+      "error": "443:TimeoutError,992:TimeoutError,1194:TimeoutError"
     },
     {
       "ip": "119.199.64.175",
@@ -347,7 +347,7 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:timeout,992:timeout,1194:timeout"
+      "error": "443:TimeoutError,992:TimeoutError,1194:TimeoutError"
     },
     {
       "ip": "111.107.47.57",
@@ -355,7 +355,7 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:timeout,992:timeout,1194:timeout"
+      "error": "443:TimeoutError,992:TimeoutError,1194:TimeoutError"
     },
     {
       "ip": "138.64.97.146",
@@ -363,7 +363,7 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:timeout,992:timeout,1194:timeout"
+      "error": "443:TimeoutError,992:TimeoutError,1194:TimeoutError"
     },
     {
       "ip": "59.135.173.211",
@@ -371,7 +371,7 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:timeout,992:timeout,1194:timeout"
+      "error": "443:TimeoutError,992:TimeoutError,1194:TimeoutError"
     },
     {
       "ip": "90.149.94.71",
@@ -379,7 +379,7 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:timeout,992:ConnectionRefusedError,1194:ConnectionRefusedError"
+      "error": "443:TimeoutError,992:ConnectionRefusedError,1194:ConnectionRefusedError"
     },
     {
       "ip": "183.96.121.105",
@@ -387,7 +387,7 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:timeout,992:timeout,1194:timeout"
+      "error": "443:TimeoutError,992:TimeoutError,1194:TimeoutError"
     },
     {
       "ip": "164.70.156.68",
@@ -395,7 +395,7 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:timeout,992:timeout,1194:timeout"
+      "error": "443:TimeoutError,992:TimeoutError,1194:TimeoutError"
     },
     {
       "ip": "218.153.159.13",
@@ -403,13 +403,13 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:timeout,992:timeout,1194:timeout"
+      "error": "443:TimeoutError,992:TimeoutError,1194:TimeoutError"
     },
     {
       "ip": "222.118.238.58",
       "ok": true,
-      "ms": 1390,
-      "jitter_ms": 14,
+      "ms": 1646,
+      "jitter_ms": 6,
       "port": 443,
       "error": ""
     },
@@ -419,7 +419,7 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:SSLEOFError,992:ConnectionRefusedError,1194:ConnectionRefusedError"
+      "error": "443:TimeoutError,992:ConnectionRefusedError,1194:ConnectionRefusedError"
     },
     {
       "ip": "14.53.94.32",
@@ -427,7 +427,7 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:timeout,992:timeout,1194:timeout"
+      "error": "443:TimeoutError,992:TimeoutError,1194:TimeoutError"
     },
     {
       "ip": "119.150.250.104",
@@ -435,7 +435,7 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:timeout,992:timeout,1194:timeout"
+      "error": "443:TimeoutError,992:TimeoutError,1194:TimeoutError"
     },
     {
       "ip": "221.44.231.159",
@@ -443,7 +443,7 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:timeout,992:timeout,1194:timeout"
+      "error": "443:TimeoutError,992:TimeoutError,1194:TimeoutError"
     },
     {
       "ip": "111.96.30.151",
@@ -451,7 +451,7 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:timeout,992:timeout,1194:timeout"
+      "error": "443:TimeoutError,992:TimeoutError,1194:TimeoutError"
     },
     {
       "ip": "182.164.248.110",
@@ -459,7 +459,7 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:timeout,992:timeout,1194:timeout"
+      "error": "443:TimeoutError,992:TimeoutError,1194:TimeoutError"
     },
     {
       "ip": "60.73.70.60",
@@ -467,7 +467,7 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:SSLEOFError,992:ConnectionRefusedError,1194:ConnectionRefusedError"
+      "error": "443:TimeoutError,992:ConnectionRefusedError,1194:ConnectionRefusedError"
     },
     {
       "ip": "14.226.238.173",
@@ -475,7 +475,7 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:timeout,992:timeout,1194:timeout"
+      "error": "443:TimeoutError,992:TimeoutError,1194:TimeoutError"
     },
     {
       "ip": "130.62.149.139",
@@ -483,7 +483,7 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:timeout,992:timeout,1194:timeout"
+      "error": "443:TimeoutError,992:TimeoutError,1194:TimeoutError"
     },
     {
       "ip": "210.113.66.118",
@@ -491,7 +491,7 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:SSLEOFError,992:ConnectionRefusedError,1194:ConnectionRefusedError"
+      "error": "443:TimeoutError,992:ConnectionRefusedError,1194:ConnectionRefusedError"
     },
     {
       "ip": "138.64.202.35",
@@ -499,7 +499,7 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:timeout,992:timeout,1194:timeout"
+      "error": "443:TimeoutError,992:TimeoutError,1194:TimeoutError"
     },
     {
       "ip": "88.168.175.50",
@@ -507,7 +507,7 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:timeout,992:timeout,1194:timeout"
+      "error": "443:TimeoutError,992:TimeoutError,1194:TimeoutError"
     },
     {
       "ip": "121.148.48.93",
@@ -515,7 +515,7 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:timeout,992:timeout,1194:timeout"
+      "error": "443:TimeoutError,992:TimeoutError,1194:TimeoutError"
     },
     {
       "ip": "184.82.68.114",
@@ -523,7 +523,7 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:timeout,992:timeout,1194:timeout"
+      "error": "443:TimeoutError,992:TimeoutError,1194:TimeoutError"
     },
     {
       "ip": "220.70.189.95",
@@ -531,7 +531,7 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:timeout,992:timeout,1194:timeout"
+      "error": "443:TimeoutError,992:TimeoutError,1194:TimeoutError"
     },
     {
       "ip": "153.225.98.237",
@@ -539,7 +539,7 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:timeout,992:timeout,1194:timeout"
+      "error": "443:TimeoutError,992:TimeoutError,1194:TimeoutError"
     },
     {
       "ip": "121.155.187.242",
@@ -547,7 +547,7 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:timeout,992:timeout,1194:timeout"
+      "error": "443:TimeoutError,992:TimeoutError,1194:TimeoutError"
     },
     {
       "ip": "115.75.13.5",
@@ -555,13 +555,13 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:timeout,992:timeout,1194:timeout"
+      "error": "443:TimeoutError,992:TimeoutError,1194:TimeoutError"
     },
     {
       "ip": "130.49.155.123",
       "ok": true,
-      "ms": 612,
-      "jitter_ms": 5,
+      "ms": 1242,
+      "jitter_ms": 1,
       "port": 443,
       "error": ""
     },
@@ -571,7 +571,7 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:timeout,992:timeout,1194:timeout"
+      "error": "443:TimeoutError,992:TimeoutError,1194:TimeoutError"
     },
     {
       "ip": "179.54.155.42",
@@ -579,7 +579,7 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:timeout,992:timeout,1194:timeout"
+      "error": "443:TimeoutError,992:TimeoutError,1194:TimeoutError"
     },
     {
       "ip": "157.173.27.31",
@@ -595,7 +595,7 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:timeout,992:timeout,1194:timeout"
+      "error": "443:TimeoutError,992:TimeoutError,1194:TimeoutError"
     },
     {
       "ip": "220.120.225.221",
@@ -603,7 +603,7 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:timeout,992:timeout,1194:timeout"
+      "error": "443:TimeoutError,992:TimeoutError,1194:TimeoutError"
     },
     {
       "ip": "185.228.112.224",
@@ -611,7 +611,7 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:timeout,992:timeout,1194:timeout"
+      "error": "443:TimeoutError,992:TimeoutError,1194:TimeoutError"
     },
     {
       "ip": "14.33.55.84",
@@ -619,7 +619,7 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:SSLEOFError,992:ConnectionRefusedError,1194:ConnectionRefusedError"
+      "error": "443:TimeoutError,992:ConnectionRefusedError,1194:ConnectionRefusedError"
     },
     {
       "ip": "45.125.4.236",
@@ -627,7 +627,7 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:timeout,992:timeout,1194:timeout"
+      "error": "443:TimeoutError,992:TimeoutError,1194:TimeoutError"
     },
     {
       "ip": "46.63.198.97",
@@ -635,7 +635,7 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:timeout,992:timeout,1194:timeout"
+      "error": "443:TimeoutError,992:TimeoutError,1194:TimeoutError"
     },
     {
       "ip": "183.96.158.235",
@@ -643,7 +643,7 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:timeout,992:timeout,1194:timeout"
+      "error": "443:TimeoutError,992:TimeoutError,1194:TimeoutError"
     },
     {
       "ip": "211.51.80.184",
@@ -651,7 +651,7 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:SSLError,992:timeout,1194:timeout"
+      "error": "443:TimeoutError,992:TimeoutError,1194:TimeoutError"
     },
     {
       "ip": "133.106.33.195",
@@ -659,7 +659,7 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:timeout,992:timeout,1194:timeout"
+      "error": "443:TimeoutError,992:TimeoutError,1194:TimeoutError"
     },
     {
       "ip": "37.99.220.189",
@@ -667,7 +667,7 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:timeout,992:timeout,1194:timeout"
+      "error": "443:TimeoutError,992:TimeoutError,1194:TimeoutError"
     },
     {
       "ip": "94.190.38.152",
@@ -675,7 +675,7 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:timeout,992:timeout,1194:timeout"
+      "error": "443:TimeoutError,992:TimeoutError,1194:TimeoutError"
     },
     {
       "ip": "79.105.9.26",
@@ -683,7 +683,7 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:timeout,992:timeout,1194:timeout"
+      "error": "443:TimeoutError,992:TimeoutError,1194:TimeoutError"
     },
     {
       "ip": "212.14.205.136",
@@ -691,7 +691,7 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:timeout,992:timeout,1194:timeout"
+      "error": "443:TimeoutError,992:TimeoutError,1194:TimeoutError"
     },
     {
       "ip": "5.137.194.227",
@@ -699,7 +699,7 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:timeout,992:timeout,1194:timeout"
+      "error": "443:TimeoutError,992:TimeoutError,1194:TimeoutError"
     },
     {
       "ip": "121.163.61.253",
@@ -707,7 +707,7 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:timeout,992:timeout,1194:timeout"
+      "error": "443:TimeoutError,992:TimeoutError,1194:TimeoutError"
     },
     {
       "ip": "176.213.204.150",
@@ -715,7 +715,7 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:timeout,992:timeout,1194:timeout"
+      "error": "443:TimeoutError,992:TimeoutError,1194:TimeoutError"
     },
     {
       "ip": "84.42.61.63",
@@ -723,7 +723,7 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:timeout,992:timeout,1194:timeout"
+      "error": "443:TimeoutError,992:TimeoutError,1194:TimeoutError"
     },
     {
       "ip": "37.194.242.77",
@@ -731,7 +731,7 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:timeout,992:timeout,1194:timeout"
+      "error": "443:TimeoutError,992:TimeoutError,1194:TimeoutError"
     },
     {
       "ip": "211.201.251.108",
@@ -739,7 +739,7 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:timeout,992:timeout,1194:timeout"
+      "error": "443:TimeoutError,992:TimeoutError,1194:TimeoutError"
     },
     {
       "ip": "94.124.244.198",
@@ -747,7 +747,7 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:timeout,992:timeout,1194:timeout"
+      "error": "443:TimeoutError,992:TimeoutError,1194:TimeoutError"
     },
     {
       "ip": "220.146.82.105",
@@ -755,7 +755,7 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:timeout,992:timeout,1194:timeout"
+      "error": "443:TimeoutError,992:TimeoutError,1194:TimeoutError"
     },
     {
       "ip": "124.214.25.44",
@@ -763,7 +763,7 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:timeout,992:timeout,1194:timeout"
+      "error": "443:TimeoutError,992:TimeoutError,1194:TimeoutError"
     },
     {
       "ip": "49.129.138.60",
@@ -771,7 +771,7 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:timeout,992:timeout,1194:timeout"
+      "error": "443:TimeoutError,992:TimeoutError,1194:TimeoutError"
     },
     {
       "ip": "178.64.66.222",
@@ -779,7 +779,7 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:timeout,992:timeout,1194:timeout"
+      "error": "443:TimeoutError,992:TimeoutError,1194:TimeoutError"
     },
     {
       "ip": "139.101.173.133",
@@ -787,15 +787,15 @@
       "ms": 0,
       "jitter_ms": 0,
       "port": 0,
-      "error": "443:timeout,992:timeout,1194:timeout"
+      "error": "443:TimeoutError,992:TimeoutError,1194:TimeoutError"
     },
     {
       "ip": "150.40.105.25",
-      "ok": true,
-      "ms": 650,
-      "jitter_ms": 181,
-      "port": 443,
-      "error": ""
+      "ok": false,
+      "ms": 0,
+      "jitter_ms": 0,
+      "port": 0,
+      "error": "443:TimeoutError,992:TimeoutError,1194:TimeoutError"
     }
   ]
 }

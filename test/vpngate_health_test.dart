@@ -289,12 +289,36 @@ void main() {
           if ((health!.scoreFor(relay.host) ?? 0) < 0) relay.host,
       ];
 
-      // Safe to ship only if the lead of the list is the measured-live set.
-      expect(alive, hasLength(health!.healthyCount));
-      expect(
-        order.take(alive.length).map((relay) => relay.host).toSet(),
-        alive.toSet(),
-      );
+      // The live-first guarantee holds only while the measurements are inside
+      // bundledMaxAge: past that, scoreFor() withholds the negative bonus and
+      // only the dead verdict is still believed (a volunteer host can come
+      // back at any time). A stale shipped file must not fail the build; the
+      // hourly refresh workflow is what keeps the data young.
+      if (health!.usableAsBundledPrior) {
+        // Safe to ship only if the lead of the list is the measured-live set.
+        expect(alive, hasLength(health.healthyCount));
+        expect(
+          order.take(alive.length).map((relay) => relay.host).toSet(),
+          alive.toSet(),
+        );
+      } else {
+        expect(
+          alive,
+          isEmpty,
+          reason: 'stale measurements must not reorder the catalog',
+        );
+        // Dead relays still sink even when stale: that verdict never expires.
+        final dead = order
+            .where((relay) => health.isDead(relay.host))
+            .map((relay) => relay.host)
+            .toList();
+        expect(dead, isNotEmpty);
+        expect(
+          order.take(dead.length).map((relay) => relay.host).toSet(),
+          dead.toSet(),
+          reason: 'dead relays must still sort to the tail',
+        );
+      }
     });
 
     test('without measurements the published score still decides', () async {
