@@ -90,7 +90,10 @@ flutter:
     - data/vpngate.json
     - data/vpngate_health.json
     - data/reality_health.json
-    - .env
+    # .env is deliberately NOT an asset: it is gitignored (secrets never ship
+    # in the APK) and main.dart already guards dotenv.load() for its absence.
+    # Declaring it made `flutter analyze` warn asset_does_not_exist on every
+    # clean checkout, failing the CI gate.
 
   fonts:
     - family: SchibstedGrotesk
