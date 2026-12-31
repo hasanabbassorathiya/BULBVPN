@@ -6,6 +6,16 @@ import 'package:bulbvpn/modules/main/presentation/widgets/vpngate_sheet.dart';
 void main() {
   testWidgets('sheet shows host, L2TP credentials shape and honesty note',
       (tester) async {
+    // The sheet body is a lazily-built ListView inside a DraggableScrollable
+    // Sheet sized 0.92 of the viewport. On the default 800x600 test surface
+    // the last credential rows sit at the build-window edge, and tiny metric
+    // differences (CI vs local) decide whether they exist in the tree — the
+    // SECRET assertion failed on CI for exactly that reason. An explicit
+    // tall viewport makes every row buildable, independent of the surface.
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
     await tester.pumpWidget(
       MaterialApp(
         theme: SimpleTheme.light,
