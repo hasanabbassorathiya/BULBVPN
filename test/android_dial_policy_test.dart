@@ -537,4 +537,35 @@ void main() {
       reason: 'the press must fit SoftEther, one REALITY dial and the fallback',
     );
   });
+
+  test('an empty first proof round gets one delayed retry before judgment', () {
+    final source = File(
+      'lib/modules/core/vpn_controller.dart',
+    ).readAsStringSync();
+    expect(
+      source,
+      contains('if (proof.bytes == 0 && !proof.smallLookup)'),
+      reason: 'only the empty-and-no-small-proof path retries; a positive or '
+          'negative first answer must judge at once',
+    );
+    expect(
+      source,
+      contains('retrying once before judging'),
+      reason: 'the retry must be logged so a redial savings is visible in '
+          'field traces',
+    );
+    // The retry re-runs the same probe helpers with the same deadlines, so a
+    // settling interface gets a second chance without changing the probe
+    // budget or the small-proof semantics.
+    expect(
+      source,
+      contains('_downloadThroughTunnel(\n        _throughputProbeBytes,\n        _throughputProbeDeadline,\n      )'),
+      reason: 'the retry bulk probe uses the same bytes and deadline',
+    );
+    expect(
+      source,
+      contains('firstTunnelProof(bulk: retryBulk, small: retrySmall)'),
+      reason: 'the retry races bulk and small exactly like the first round',
+    );
+  });
 }

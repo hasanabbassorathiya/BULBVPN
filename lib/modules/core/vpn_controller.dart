@@ -2597,7 +2597,33 @@ class VpnController {
     ]);
     // Race the probes: a small lookup answering in 200 ms must promote the
     // session at once instead of waiting out the bulk host's 6 s deadline.
-    final proof = await firstTunnelProof(bulk: bulkFuture, small: smallFuture);
+    var proof = await firstTunnelProof(bulk: bulkFuture, small: smallFuture);
+    // A zero-byte first round is not proof of a dead relay: on some devices
+    // the routed interface rejects sockets for a few seconds after CONNECTED
+    // (EPERM/ENONET), and judging then marked a working relay dead and paid
+    // a full redial for it. One delayed retry, only on the empty-and-no-
+    // small-proof path, separates "settling" from "dead" before any verdict.
+    if (proof.bytes == 0 && !proof.smallLookup) {
+      await Future<void>.delayed(const Duration(seconds: 2));
+      if (_manualDisconnect || generation != _rotationGeneration) return;
+      if (judged != ConnectionStatus.connected &&
+          judged != ConnectionStatus.analyzing) {
+        return;
+      }
+      _log.addLog(
+        '[VpnController] First proof round empty via ${relay.endpoint}; '
+        'retrying once before judging',
+      );
+      final retryBulk = _downloadThroughTunnel(
+        _throughputProbeBytes,
+        _throughputProbeDeadline,
+      );
+      final retrySmall = firstPositiveBytes([
+        _smallBodyThroughTunnel(_smallProbeDeadline),
+        _exitIpProof(container, _smallProbeDeadline),
+      ]);
+      proof = await firstTunnelProof(bulk: retryBulk, small: retrySmall);
+    }
     var bytes = proof.bytes;
     var smallProof = proof.smallLookup;
     if (smallProof) {
