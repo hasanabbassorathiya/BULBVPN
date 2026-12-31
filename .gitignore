@@ -95,3 +95,6 @@ app.*.map.json
 
 # Xcode build output
 /ios/build/
+
+# Supabase CLI scratch state
+supabase/.temp/
