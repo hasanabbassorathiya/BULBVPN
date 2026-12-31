@@ -14,12 +14,6 @@ import 'package:flutter/foundation.dart';
 class AdConfig {
   const AdConfig._();
 
-  /// Compile-time kill switch for the whole ad system.
-  ///
-  /// Ads are off by default in the privacy-first model: a VPN that shows ads
-  /// cannot claim privacy, and AdMob is unreachable in censored regions.
-  static const bool enabled = false;
-
   static const bool useTestAds = false;
 
   // Google sample IDs: https://developers.google.com/admob/flutter/test-ads
@@ -47,11 +41,14 @@ class AdConfig {
   static bool get isLive =>
       !useTestAds && _hasLiveIds(isIos: Platform.isIOS);
 
-  /// Whether this build may request inventory on this platform. The visible
-  /// switch is the `ads_enabled` Remote Config value; UI gates on both.
+  /// Whether this build *may* request inventory on this platform: live (or, in
+  /// debug, test) AdMob IDs are present. This is a platform/credential gate,
+  /// not the on/off switch — ads are off by default and turned on solely by the
+  /// `ads_enabled` Remote Config value (see `ads_remote_config.dart`), which
+  /// every UI and service gate also checks. Removing the old compile-time
+  /// `enabled` veto lets that console flag actually take effect.
   static bool get canRequestAds =>
-      enabled &&
-      (useTestAds ? !kReleaseMode : _hasLiveIds(isIos: Platform.isIOS));
+      useTestAds ? !kReleaseMode : _hasLiveIds(isIos: Platform.isIOS);
 
   static bool isTestBanner(String unitId) =>
       unitId.startsWith('ca-app-pub-3940256099942544');
