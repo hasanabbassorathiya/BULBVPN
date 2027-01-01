@@ -148,8 +148,11 @@ class RealityHealthStore {
   /// The branch files are no fresher than the last commit there, which is why
   /// [scoreFor] stops trusting "ok" past [maxAge]: relays die between runs.
   static const urls = <String>[
-    'https://raw.githubusercontent.com/hasanabbassorathiya/BULBVPN/main/data/reality_health.json',
-    'https://cdn.jsdelivr.net/gh/hasanabbassorathiya/BULBVPN@main/data/reality_health.json',
+    // The active production branch: the relay-health cron writes this file
+    // here. Measured 2027-01-02: answers 200; the main pair 404s (that branch
+    // carries no data/). greatest-vpn still answers but is frozen.
+    'https://raw.githubusercontent.com/hasanabbassorathiya/BULBVPN/feat/bulbvpn-production-rebuild/data/reality_health.json',
+    'https://cdn.jsdelivr.net/gh/hasanabbassorathiya/BULBVPN@feat/bulbvpn-production-rebuild/data/reality_health.json',
     'https://raw.githubusercontent.com/hasanabbassorathiya/BULBVPN/feat/greatest-vpn/data/reality_health.json',
     'https://cdn.jsdelivr.net/gh/hasanabbassorathiya/BULBVPN@feat/greatest-vpn/data/reality_health.json',
   ];

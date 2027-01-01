@@ -145,10 +145,11 @@ class VpnGateHealthStore {
   /// Same publishing pattern as the catalog itself: jsDelivr is usually
   /// reachable when raw.githubusercontent is not; raw is fresher.
   static const urls = <String>[
-    'https://cdn.jsdelivr.net/gh/hasanabbassorathiya/BULBVPN@main/data/vpngate_health.json',
-    'https://raw.githubusercontent.com/hasanabbassorathiya/BULBVPN/main/data/vpngate_health.json',
-    'https://raw.githubusercontent.com/hasanabbassorathiya/BULBVPN/feat/titan-rebuild/data/vpngate_health.json',
-    'https://cdn.jsdelivr.net/gh/hasanabbassorathiya/BULBVPN@feat/titan-rebuild/data/vpngate_health.json',
+    // The active production branch: the relay-health cron writes this file
+    // here. Measured 2027-01-02: answers 200; the main and titan-rebuild
+    // pairs above it used to answer 404 (those branches carry no data/).
+    'https://cdn.jsdelivr.net/gh/hasanabbassorathiya/BULBVPN@feat/bulbvpn-production-rebuild/data/vpngate_health.json',
+    'https://raw.githubusercontent.com/hasanabbassorathiya/BULBVPN/feat/bulbvpn-production-rebuild/data/vpngate_health.json',
   ];
 
   static VpnGateHealth? _cached;

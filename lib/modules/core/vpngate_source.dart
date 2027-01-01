@@ -9,14 +9,13 @@
 /// reach one host but not the other; a frozen roster from an old branch must
 /// never come ahead of the current one.
 const List<String> vpnGatePublishedLists = <String>[
-  'https://raw.githubusercontent.com/hasanabbassorathiya/BULBVPN/feat/titan-rebuild/data/vpngate.json',
-  'https://cdn.jsdelivr.net/gh/hasanabbassorathiya/BULBVPN@feat/titan-rebuild/data/vpngate.json',
-  // The default branch is the only one GitHub runs the hourly cron on, so its
-  // file is the freshest there once the workflow is merged. Measured
-  // 2026-11-06 both of these answer 404, because `origin/main` is at a
-  // 2026-07-18 tip that carries neither `.github/workflows/` nor `data/`.
-  'https://cdn.jsdelivr.net/gh/hasanabbassorathiya/BULBVPN@main/data/vpngate.json',
-  'https://raw.githubusercontent.com/hasanabbassorathiya/BULBVPN/main/data/vpngate.json',
+  // The active production branch: its cron workflows write this file, so it
+  // is the freshest published copy. Measured 2027-01-02: answers 200.
+  'https://raw.githubusercontent.com/hasanabbassorathiya/BULBVPN/feat/bulbvpn-production-rebuild/data/vpngate.json',
+  'https://cdn.jsdelivr.net/gh/hasanabbassorathiya/BULBVPN@feat/bulbvpn-production-rebuild/data/vpngate.json',
+  // Fallbacks, in descending freshness. The titan-rebuild pair and both main
+  // pair answer 404 (measured 2027-01-02): those branches carry no data/.
+  // greatest-vpn still answers but is frozen at an old roster.
   'https://raw.githubusercontent.com/hasanabbassorathiya/BULBVPN/feat/greatest-vpn/data/vpngate.json',
   'https://cdn.jsdelivr.net/gh/hasanabbassorathiya/BULBVPN@feat/greatest-vpn/data/vpngate.json',
 ];
