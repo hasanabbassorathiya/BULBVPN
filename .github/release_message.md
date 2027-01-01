@@ -54,7 +54,7 @@
                     <img src="https://img.shields.io/badge/macOS-bulbvpn.app-F0F0F1.svg?logo=apple">
                 </td>
                 <td>
-                   12.5 or later<br />Apple M1 chip or later 
+                   13.0 or later<br />Apple M1 chip or later 
                 </td>
             </tr>
             <tr>
