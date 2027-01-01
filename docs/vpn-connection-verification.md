@@ -412,8 +412,14 @@ stale kill-switch block did not return after recovery.
   `ConfigurationError … no Play Store products registered in the RevenueCat
   dashboard for your offerings`. Products/offerings are missing outside the
   app.
-- Firebase Remote Config: `[Ads] remote config unavailable … forbidden: API
-  key not authorized`.
+- Firebase Remote Config: the console parameter `ads_enabled` was typed
+  STRING "true" while the app reads `getBool` — the type mismatch is what the
+  in-app fetch surfaced as `forbidden: API key not authorized` (API keys are
+  not accepted by this API at all; the fetch must ride the app's Firebase
+  auth). Fixed 2027-01-02 via the REST API with the owner's OAuth token:
+  `ads_enabled` is now BOOLEAN "false" (version 2), so the app's
+  `setDefaults({ads_enabled: false})` + `fetchAndActivate` path is consistent.
+  Ads stay OFF until a BOOLEAN conditional value is added deliberately.
 
 ## 9. Open items
 
@@ -426,8 +432,10 @@ stale kill-switch block did not return after recovery.
    `Not configured`. Add keys via `.env` or `--dart-define` and rebuild.
 4. RevenueCat products/offerings must be created in Play Console and linked in
    the RevenueCat dashboard before plans or purchases can show.
-5. Firebase Remote Config is forbidden for the current API key; ads and remote
-   config stay off until the Firebase project/key allows it.
+5. ~~Firebase Remote Config is forbidden~~ RESOLVED 2027-01-02: the console
+   parameter was mis-typed (STRING "true" vs the app's getBool). Now BOOLEAN
+   "false"; ads stay off by deliberate default and can be flipped by adding a
+   BOOLEAN conditional value — no console key-permission work needed.
 6. Speed on free community relays is low (see above); the gauge has not been
    tested with a browser or video player on the phone.
 
