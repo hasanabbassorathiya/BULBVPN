@@ -41,10 +41,14 @@ class UpdateService {
   );
 
   /// Public manifest URL. Overridable for staged rollouts / private channels.
+  /// Default points at the Firebase Hosting site that is actually deployed
+  /// (`site/` + firebase.json, project bulbvpn-e9b4c); the old
+  /// bulbvpn.com/api/… domain does not resolve (NXDOMAIN, measured
+  /// 2027-01-02), so the check could never succeed with it.
   static const _manifestUrl = String.fromEnvironment(
     'UPDATE_MANIFEST_URL',
     defaultValue:
-        'https://bulbvpn.com/api/app-version.json',
+        'https://bulbvpn-e9b4c.web.app/api/app-version.json',
   );
 
   /// Compares the installed build to the published manifest.
