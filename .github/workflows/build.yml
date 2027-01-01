@@ -192,7 +192,10 @@ jobs:
         uses: r0adkll/upload-google-play@v1
         with:
           serviceAccountJsonPlainText: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
-          packageName: de.unboundtech.defyxvpn
+          # The app's real applicationId is app.bulbvpn.com (AndroidManifest);
+          # de.unboundtech.defyxvpn was a leftover from the predecessor app and
+          # would make every Play upload fail with "app not found".
+          packageName: app.bulbvpn.com
           releaseFiles: build/app/outputs/bundle/release/app-release.aab
           track: ${{ github.event.inputs.play_track }}
           status: draft
