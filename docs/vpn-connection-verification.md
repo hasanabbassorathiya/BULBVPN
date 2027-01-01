@@ -301,7 +301,7 @@ after 45 s and no watchdog tick was logged.
 
 Device: Samsung SM-M127G (`RZ8T103NXNT`), Android 11, debug APK 1.2.1+23,
 Wi-Fi `192.168.0.166` plus LTE `rmnet0`, kill switch ON. Baseline public IP
-`5.239.173.205` (Qom, Iran Telecommunication Company PJS). Phone clock is
+`5.239.173.X` (Qom, Iran Telecommunication Company PJS). Phone clock is
 about 30 min behind the host clock; times below are phone time.
 
 ### What was broken
@@ -366,7 +366,7 @@ session=0)`; `Throughput after connect: 64 KiB in 4721ms (~13 KiB/s)`;
 
 Disconnect: `Disconnecting VPN...`, `shutdown reason=user`, `released VPN
 process pin`, no `tun` interface, UI `NOT PROTECTED / Not connected`,
-`YOUR IP 5.239.173.205` (Qom, Iran).
+`YOUR IP 5.239.173.X` (Qom, Iran).
 
 Drop and recovery (airplane-mode ON at 18:43:36, OFF at 18:43:44):
 
@@ -453,7 +453,7 @@ stale kill-switch block did not return after recovery.
 
 Date: 2026-12-17. Device serial RZ8T103NXNT. Debug APK (current branch).
 
-- Baseline IP (ipwho.is): `5.239.173.110` — Qom, Qom Province, Iran ·
+- Baseline IP (ipwho.is): `5.239.173.X` — Qom, Qom Province, Iran ·
   Iran Telecommunication Company PJS.
 - Tap connect → VPN permission accepted → auto plan (SoftEther → REALITY).
   - SoftEther `219.100.37.105` (JP) and `130.49.155.123` (EE) hit the 16 s
@@ -472,7 +472,7 @@ Date: 2026-12-17. Device serial RZ8T103NXNT. Debug APK (current branch).
   - Total connect time: ~80 s.
 - Disconnect: tap connect control → `Checked state disconnected`, TUN gone,
   UI back to "Standby".
-  - After-IP refresh (ipwho.is): `5.239.173.110` — Qom, Iran (baseline again).
+  - After-IP refresh (ipwho.is): `5.239.173.X` — Qom, Iran (baseline again).
 
 ### Observations from this run
 

@@ -431,7 +431,7 @@ The same devices, with OpenVPN limited to TCP 443 and
 - **Android.** Probes reached `219.100.37.170`, `.117`, `.206`,
   `.192`, and `.196` on port 443. Those OpenVPN attempts failed.
   SoftEther then connected to `150.40.105.6`. The UI showed
-  Connected, about 41 KB/s down, exit `5.239.172.255`.
+  Connected, about 41 KB/s down, exit `5.239.173.X`.
 - **iPhone.** Autoconnect dialed `219.100.37.11`, `.113`, `.99`,
   `.97`, then `.118`, all TCP 443. The first four reported
   disconnected. The log stopped on `.118` still connecting. No

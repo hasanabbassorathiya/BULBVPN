@@ -614,7 +614,7 @@ Same-network controls passed:
 ```text
 app-test host HTTPS trace: HTTP 200, 199 body bytes, 0.383295 s
 app-test host bulk:        HTTP 200, 524288 body bytes, 1.340298 s
-exit:                      5.239.173.132, IR
+exit:                      5.239.173.X, IR
 
 latest direct-Xray freedom trace: HTTP 200, 230 body bytes, 0.792 s
 latest direct-Xray freedom bulk:  HTTP 200, 524288 body bytes, 2.265 s
