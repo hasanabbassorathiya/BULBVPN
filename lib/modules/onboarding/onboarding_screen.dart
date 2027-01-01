@@ -9,7 +9,7 @@ import 'package:bulbvpn/shared/simple/pressable.dart';
 import 'package:bulbvpn/shared/simple/simple_key.dart';
 import 'package:bulbvpn/shared/providers/connection_state_provider.dart';
 import 'package:bulbvpn/shared/widgets/staggered_in.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';

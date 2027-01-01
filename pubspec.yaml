@@ -60,6 +60,8 @@ dependencies:
   firebase_remote_config: ^6.7.1
   purchases_flutter: ^10.11.0
   in_app_review: ^2.0.9
+  material_ui: ^1.14.0
+  cupertino_ui: ^1.1.8
 
 dev_dependencies:
   integration_test:

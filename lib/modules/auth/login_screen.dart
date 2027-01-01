@@ -5,7 +5,7 @@ import 'package:bulbvpn/shared/simple/simple_header.dart';
 import 'package:bulbvpn/shared/simple/simple_key.dart';
 import 'package:bulbvpn/shared/simple/simple_note.dart';
 import 'package:bulbvpn/shared/simple/simple_section.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 /// Account screen: email/password sign-in and sign-up through Supabase Auth.

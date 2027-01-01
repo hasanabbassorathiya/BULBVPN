@@ -4,7 +4,7 @@ import 'package:bulbvpn/core/theme/simple_colors.dart';
 import 'package:bulbvpn/modules/legal/legal_acceptance.dart';
 import 'package:bulbvpn/shared/simple/simple_card.dart';
 import 'package:bulbvpn/shared/simple/simple_key.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';

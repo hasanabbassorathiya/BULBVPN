@@ -9,7 +9,7 @@ import 'package:bulbvpn/shared/simple/simple_note.dart';
 import 'package:bulbvpn/shared/simple/simple_section.dart';
 import 'package:bulbvpn/shared/simple/simple_term_row.dart';
 import 'package:bulbvpn/shared/services/firebase_analytics_service.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:purchases_flutter/purchases_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';

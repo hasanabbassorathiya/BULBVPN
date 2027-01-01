@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'package:bulbvpn/core/theme/app_text_styles.dart';
 import 'package:bulbvpn/core/theme/simple_colors.dart';
 import 'package:bulbvpn/core/utils/format_number.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 enum GaugeState { idle, running, done, error }
 

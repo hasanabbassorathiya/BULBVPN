@@ -2,7 +2,7 @@ import 'package:bulbvpn/core/data/local/vpn_data/vpn_data.dart';
 import 'package:bulbvpn/core/theme/app_text_styles.dart';
 import 'package:bulbvpn/core/theme/simple_colors.dart';
 import 'package:bulbvpn/modules/legal/legal_acceptance.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 

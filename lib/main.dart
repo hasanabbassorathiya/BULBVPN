@@ -4,7 +4,7 @@ import 'package:bulbvpn/design/components/screenshot_mask.dart';
 import 'package:bulbvpn/firebase_options.dart';
 import 'package:bulbvpn/modules/core/log.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart';
 import 'package:firebase_core/firebase_core.dart';

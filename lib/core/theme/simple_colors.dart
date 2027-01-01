@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// BULB design language v2 — dark-first, in the grammar of the best consumer
 /// VPN apps (Proton, Surfshark, Nord).

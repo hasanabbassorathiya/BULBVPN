@@ -1,7 +1,7 @@
 import 'package:bulbvpn/core/theme/app_text_styles.dart';
 import 'package:bulbvpn/core/theme/simple_colors.dart';
 import 'package:bulbvpn/modules/speed_test/models/speed_test_result.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Two lines at the top of the speed face: what this screen does, and whether
 /// the reading travels through the tunnel.

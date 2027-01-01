@@ -1,7 +1,7 @@
 import 'package:bulbvpn/core/theme/app_text_styles.dart';
 import 'package:bulbvpn/core/theme/simple_colors.dart';
 import 'package:bulbvpn/core/utils/format_number.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Three reading cards in the layout the big speed apps use: a tinted icon
 /// disc, a quiet label, then the figure and its unit. Dashes until measured.

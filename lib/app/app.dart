@@ -4,7 +4,6 @@ import 'package:bulbvpn/core/theme/simple_colors.dart';
 import 'package:bulbvpn/core/theme/simple_theme.dart';
 import 'package:bulbvpn/l10n/app_localizations.dart';
 import 'package:bulbvpn/modules/core/vpn_controller.dart';
-import 'package:flutter/material.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_localizations/flutter_localizations.dart' show GlobalWidgetsLocalizations;

@@ -4,7 +4,7 @@ import 'package:bulbvpn/modules/speed_test/application/speed_test_provider.dart'
 import 'package:bulbvpn/modules/speed_test/models/speed_test_result.dart';
 import 'package:bulbvpn/modules/speed_test/presentation/widgets/speed_gauge.dart';
 import 'package:bulbvpn/modules/speed_test/presentation/widgets/speed_metrics_row.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// The measurement surface: one dial, three readings, one key. Nothing else
 /// earns a pixel while a test runs.
