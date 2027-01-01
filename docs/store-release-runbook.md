@@ -1,11 +1,14 @@
 # Store release runbook
 
-Operational notes from the 1.1.0 and 1.2.0 releases. Keep this file updated
-when a tool behaves differently from its docs.
+Operational notes from the 1.1.0, 1.2.0, and 1.2.1 releases. Keep this file
+updated when a tool behaves differently from its docs.
 
 ## Version discipline
 
-- One source of truth for the app build: `pubspec.yaml` (`1.2.0+19`).
+- One source of truth for the app build: `pubspec.yaml` (read the `version:`
+  line; it moves every release — never hardcode it here).
+- CI pins Flutter 3.50.4 (Dart 3.10) in `.github/workflows/`; the pubspec
+  requires `sdk: ^3.10.0`. Bump both together or `pub get` fails everywhere.
 - iOS takes the Runner build from `FLUTTER_BUILD_NUMBER`; the PacketTunnel
   extension reads `CURRENT_PROJECT_VERSION` from
   `ios/Runner.xcodeproj/project.pbxproj`. Bump both.
