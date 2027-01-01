@@ -254,12 +254,10 @@ jobs:
             echo "$ENV_FILE_CONTENT" > .env
           fi
 
-      - name: Update Dart SDK constraint and dependencies
-        run: |
-          sed -i '' 's/sdk:.*$/sdk: ">=2.12.0 <4.0.0"/' pubspec.yaml || true
-          sed -i '' '/^dependency_overrides:/d' pubspec.yaml || true
-          echo -e "\ndependency_overrides:\n  async: 2.11.0" >> pubspec.yaml
-          sed -i '' '/flutter_test:/{n;s/.*$/    sdk: flutter/}' pubspec.yaml || true
+      # Removed: a Dart 2.12-era block that rewrote sdk:/dependency_overrides
+      # with BSD-only `sed -i ''`. The current pubspec needs no mangling:
+      # sdk ^3.10.0 matches the 3.50.4 pin and flutter_test already declares
+      # `sdk: flutter`.
 
       - name: Debug pubspec.yaml
         run: cat pubspec.yaml
