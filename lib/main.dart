@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:bulbvpn/design/components/screenshot_mask.dart';
 import 'package:bulbvpn/firebase_options.dart';
 import 'package:bulbvpn/modules/core/log.dart';
 import 'package:flutter/foundation.dart';
@@ -46,6 +47,7 @@ void main() async {
   await SystemChrome.setPreferredOrientations([
     DeviceOrientation.portraitUp,
   ]);
+  ScreenshotMask.logIfCapture();
   runApp(const ProviderScope(child: App()));
 }
 
