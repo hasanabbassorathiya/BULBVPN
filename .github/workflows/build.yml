@@ -315,7 +315,9 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          ARTIFACT_NAME="DXcore-android"
+          # The android job uploads as "android-release"; this name must match
+          # or the telegram step exits 1 with "Artifact not found".
+          ARTIFACT_NAME="android-release"
           ARTIFACT_DATA=$(curl -s -H "Authorization: token $GITHUB_TOKEN" \
             "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/artifacts")
           ARTIFACT_ID=$(echo "$ARTIFACT_DATA" | jq -r ".artifacts[] | select(.name==\"$ARTIFACT_NAME\") | .id" | head -n 1)
