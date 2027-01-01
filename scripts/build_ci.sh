@@ -8,7 +8,6 @@ NC='\033[0m'
 SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
 PROJECT_ROOT="$(dirname "$SCRIPT_DIR")"
 
-GLOBAL_VARS_FILE="${PROJECT_ROOT}/lib/shared/global_vars.dart"
 PUBSPEC_FILE="${PROJECT_ROOT}/pubspec.yaml"
 
 # Validate required environment variables
@@ -66,16 +65,8 @@ update_version() {
     echo -e "${GREEN}✅ Version updated to: $version${NC}"
 }
 
-update_build_type() {
-    local build_type=$1
-    sed -i "s/appBuildType = '[^']*'/appBuildType = '${build_type}'/" "$GLOBAL_VARS_FILE"
-    echo -e "${GREEN}✅ Build type updated to: $build_type${NC}"
-}
-
 build_android() {
     echo -e "${BLUE}🤖 Building Android...${NC}"
-    update_build_type "github"
-
     # Check if .env file exists
     if [ ! -f "${PROJECT_ROOT}/.env" ]; then
         echo -e "${RED}❌ .env file not found in project root${NC}"
@@ -108,8 +99,6 @@ build_android() {
 
 build_ios() {
     echo -e "${BLUE}📱 Building iOS...${NC}"
-    update_build_type "github"
-
     # Check if .env file exists
     if [ ! -f "${PROJECT_ROOT}/.env" ]; then
         echo -e "${RED}❌ .env file not found in project root${NC}"
